@@ -2,13 +2,11 @@ package com.aliothmoon.maafw.editor
 
 import com.aliothmoon.maafw.privileged.PrivilegedServicePort
 import com.aliothmoon.maafw.privileged.callWithTimeout
-import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.runner.RunKeepAlive
 import com.aliothmoon.maafw.runner.RunPlan
 import com.aliothmoon.maafw.runner.RunnerCommandResult
 import com.aliothmoon.maafw.runner.RunnerPort
 import com.aliothmoon.maafw.runner.isBusy
-import com.aliothmoon.maafw.settings.AppSettingsGateway
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,7 +28,6 @@ class UserTaskRunner(
     private val runnerPort: RunnerPort,
     private val servicePort: PrivilegedServicePort,
     private val keepAlive: RunKeepAlive,
-    private val settings: AppSettingsGateway,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _status = MutableStateFlow("")
@@ -49,11 +46,6 @@ class UserTaskRunner(
             }
             _status.value = "任务已开始"
             keepAlive.start()
-            if (settings.runMode.value == RunMode.BACKGROUND && settings.runScreenOff.value) {
-                runCatching {
-                    servicePort.callWithTimeout(8.seconds) { it.setDisplayPowerSync(false) }
-                }
-            }
             runnerPort.state.first { !it.phase.isBusy }
             cleanup()
             _status.value = "任务结束"

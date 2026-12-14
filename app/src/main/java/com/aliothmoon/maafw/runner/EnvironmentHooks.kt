@@ -136,13 +136,11 @@ internal object HookOrder {
 
 /** 规则开了关屏幕电源、且是后台模式；真关还要开始时设备没在用，见 [screenPowerOffPlanned] */
 private val RunContext.wantsScreenPowerOff: Boolean
-    get() = runMode == RunMode.BACKGROUND && (
-        forceScreenOff || (trigger as? RunTrigger.Schedule)?.options?.hardwareScreenOff == true
-    )
+    get() = (trigger as? RunTrigger.Schedule)?.options?.hardwareScreenOff == true && runMode == RunMode.BACKGROUND
 
 /** 本轮会关屏幕电源：关屏、屏保让位、收起前先上锁都按这一条判 */
 internal val RunContext.screenPowerOffPlanned: Boolean
-    get() = wantsScreenPowerOff && (forceScreenOff || deviceAtStart.get()?.idle == true)
+    get() = wantsScreenPowerOff && deviceAtStart.get()?.idle == true
 
 /**
  * 投递前先把特权进程连上

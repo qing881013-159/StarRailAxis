@@ -122,10 +122,7 @@ class RunLauncher(
     private val scope: CoroutineScope,
     private val journal: RunJournal,
     /** 没跑起来与整轮失败的原因要写进 app.log；那份文件给人读，资源 id 得先渲染 */
-    private val renderText: (UiText) -> String,
-    /** 普通任务/悬浮窗任务是否默认关物理屏；定时规则仍由自己的 hardwareScreenOff 决定 */
-    private val runScreenOff: () -> Boolean = { false },
-) {
+    private val renderText: (UiText) -> String,) {
 
     /** 只护投递这一段，不护整轮；运行中的第二次 Start 由 RunnerPort 拒 */
     private val gate = Mutex()
@@ -221,16 +218,7 @@ class RunLauncher(
                 is RunPlanResult.Success -> built.plan
             }
 
-            val ctx = RunContext(
-                trigger,
-                runMode(),
-                plan,
-                acknowledged,
-                signals,
-                progress,
-                journal,
-                forceScreenOff = runScreenOff() && trigger !is RunTrigger.Schedule,
-            )
+            val ctx = RunContext(trigger, runMode(), plan, acknowledged, signals, progress, journal)
             runPrechecks(ctx)?.let { return it }
 
             // 上一轮已落回 Idle、收尾还在关应用、断特权进程时就 engage，会被它的收尾掐掉。排在检查之后：

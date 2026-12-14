@@ -124,7 +124,7 @@ val runnerModule = module {
 
     single { RunSessionLogStore() }
 
-    single { UserTaskRunner(runnerPort = get(), servicePort = get(), keepAlive = get(), settings = get()) }
+    single { UserTaskRunner(runnerPort = get(), servicePort = get(), keepAlive = get()) }
 
     single {
         RunLogRecorder(
@@ -243,7 +243,6 @@ val runnerModule = module {
             scope = get(named<AppCoroutineScope>()),
             journal = get(),
             renderText = get<LocalizedTextRenderer>()::render,
-            runScreenOff = { get<AppSettingsManager>().runScreenOff.value },
         )
     }
 }
