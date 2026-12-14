@@ -24,8 +24,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -436,18 +438,21 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Button(
+                        SmallFloatingActionButton(
                             onClick = {
                                 recordingSwipe = !recordingSwipe
                                 swipeContact = -1
                                 swipeStartNorm = null
                             },
-                        ) { Text(if (recordingSwipe) "取消录制" else "录制滑动") }
-                        ExtendedFloatingActionButton(
-                            onClick = { capture() },
-                            icon = { Icon(Icons.Outlined.PhotoCamera, contentDescription = "截图") },
-                            text = { Text("截图") },
-                        )
+                        ) {
+                            Icon(
+                                imageVector = if (recordingSwipe) Icons.Outlined.Stop else Icons.Outlined.Swipe,
+                                contentDescription = if (recordingSwipe) "停止录制滑动" else "录制滑动",
+                            )
+                        }
+                        SmallFloatingActionButton(onClick = { capture() }) {
+                            Icon(Icons.Outlined.PhotoCamera, contentDescription = "截图")
+                        }
                     }
                 },
             ) { previewContent() }
