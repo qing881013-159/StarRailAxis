@@ -543,6 +543,9 @@
     <string name="permission_quick_grant">快捷授权</string>
     <string name="permission_requesting">授权中…</string>
     <string name="permission_open_shizuku">Shizuku 快捷入口</string>
+    <string name="permission_shizuku_outdated_hint">当前 Shizuku 版本较旧；在 Android 16 上更新应用后容易出现需重新授权。建议更新并重启服务。</string>
+    <string name="permission_update_shizuku">更新 Shizuku 到 13.6.0</string>
+    <string name="permission_restart_shizuku">重启 Shizuku 服务</string>
     <string name="permission_expand">展开其他权限</string>
     <string name="permission_collapse">收起其他权限</string>
     <string name="permission_notification">通知权限</string>

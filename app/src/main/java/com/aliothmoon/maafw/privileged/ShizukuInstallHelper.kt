@@ -16,6 +16,17 @@ object ShizukuInstallHelper {
 
     private const val ASSET_NAME = "shizuku.apk"
 
+    /** 随包 shizuku.apk 的 versionCode（13.6.0.r1318-thedjchi） */
+    const val BUNDLED_VERSION_CODE = 1318
+
+    /** 当前已安装的 Shizuku 版本号；未安装返回 null */
+    @Suppress("DEPRECATION")
+    fun installedVersionCode(context: Context): Int? = try {
+        context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0).versionCode
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
+
     enum class Status {
         /** binder 可用，服务正常 */
         Ready,

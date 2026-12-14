@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.aliothmoon.maafw.settings.AppSettingsManager
+import com.aliothmoon.maafw.privileged.RemoteAccessCoordinator
 import com.aliothmoon.maafw.theme.ProvideUiScale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aliothmoon.maafw.ui.AppRoot
@@ -55,6 +56,12 @@ class MainActivity : AppCompatActivity(), PipHost {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从 Shizuku 管理器/系统设置返回后，立即重新读取授权，避免继续显示旧状态
+        RemoteAccessCoordinator.refresh()
     }
 
     override fun onUserLeaveHint() {

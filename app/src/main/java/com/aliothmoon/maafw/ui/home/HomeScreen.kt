@@ -53,6 +53,8 @@ import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.domain.ResolvedEnvironment
 import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.privileged.SystemPermission
+import com.aliothmoon.maafw.privileged.ShizukuInstallHelper
+import com.aliothmoon.maafw.privileged.ShizukuManager
 import com.aliothmoon.maafw.project.ProjectState
 import com.aliothmoon.maafw.privileged.PrivilegedServiceState
 import com.aliothmoon.maafw.session.ServiceStatus
@@ -357,6 +359,11 @@ private fun ExpandToggle(
 /** 服务入口；启动/停止特权服务的开关还没做（见 TODO） */
 @Composable
 private fun ServiceActionButtons(state: SessionUiState, onIntent: (SessionIntent) -> Unit) {
+    val context = LocalContext.current
+    val installedShizuku = ShizukuInstallHelper.installedVersionCode(context)
+    val serverShizuku = ShizukuManager.serverVersion()
+    val shizukuPackageOutdated = installedShizuku != null && installedShizuku < ShizukuInstallHelper.BUNDLED_VERSION_CODE
+    val shizukuServerOutdated = serverShizuku != null && serverShizuku < ShizukuInstallHelper.BUNDLED_VERSION_CODE
     Column(verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.md)) {
         val connected = state.privilegedServiceConnected
         // 连接中图标位换转圈；颜色跟 LocalContentColor 才能吃到禁用态透明度
@@ -417,6 +424,43 @@ private fun ServiceActionButtons(state: SessionUiState, onIntent: (SessionIntent
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                 )
+            }
+            if (shizukuPackageOutdated || shizukuServerOutdated) {
+                Text(
+                    stringResource(R.string.permission_shizuku_outdated_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                MaaSemanticOutlinedButton(
+                    onClick = {
+                        if (shizukuPackageOutdated) {
+                            onIntent(SessionIntent.InstallShizuku)
+                        } else {
+                            onIntent(SessionIntent.OpenShizuku)
+                        }
+                    },
+                    semantic = MaterialTheme.colorScheme.tertiary,
+                    contentAlpha = 1f,
+                    borderAlpha = 0.55f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(MaaDesignTokens.ButtonHeight.prominent),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Build,
+                        contentDescription = null,
+                        modifier = Modifier.size(MaaDesignTokens.IconSize.md),
+                    )
+                    Box(Modifier.size(MaaDesignTokens.Spacing.sm))
+                    Text(
+                        stringResource(
+                            if (shizukuPackageOutdated) R.string.permission_update_shizuku
+                            else R.string.permission_restart_shizuku,
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
     }

@@ -6,7 +6,6 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
 import rikka.sui.Sui
 import timber.log.Timber
@@ -33,6 +32,17 @@ object ShizukuManager : RemoteAccessPermissionBackend {
     fun isShizukuAvailable(): Boolean = isAvailable()
 
     /** Shizuku 服务的 uid，即经它拉起的进程的身份；不可用返回 null */
+    /** Shizuku 服务端版本号，可用于识别“APK 已更新但服务仍是旧版”的情况 */
+    fun serverVersion(): Int? {
+        if (!isAvailable()) return null
+        return try {
+            Shizuku.getVersion()
+        } catch (e: Exception) {
+            Timber.w(e, "Shizuku.getVersion failed")
+            null
+        }
+    }
+
     fun serverUid(): Int? {
         if (!isAvailable()) return null
         return try {
@@ -78,31 +88,31 @@ object ShizukuManager : RemoteAccessPermissionBackend {
             return true
         }
 
+        // 不要给权限对话框加短超时：用户超过旧超时后才点“始终允许”时，
+        // 应用会丢掉结果，而 Shizuku 侧已经写入授权，表现为“Shizuku 里已授权、应用仍提示未授权”。
         val granted = try {
-            withTimeoutOrNull(15_000) {
-                callbackFlow {
-                    val requestCode = (1000..9999).random()
-                    val listener = Shizuku.OnRequestPermissionResultListener { code, result ->
-                        if (code == requestCode) {
-                            val granted = result == PackageManager.PERMISSION_GRANTED
-                            Timber.d("Permission result: code=%d, granted=%s", code, granted)
-                            trySend(granted)
-                            close()
-                        }
+            callbackFlow {
+                val requestCode = (1000..9999).random()
+                val listener = Shizuku.OnRequestPermissionResultListener { code, result ->
+                    if (code == requestCode) {
+                        val granted = result == PackageManager.PERMISSION_GRANTED
+                        Timber.d("Permission result: code=%d, granted=%s", code, granted)
+                        trySend(granted)
+                        close()
                     }
-                    Shizuku.addRequestPermissionResultListener(listener)
-                    Timber.d("Requesting Shizuku permission with code=%d", requestCode)
-                    Shizuku.requestPermission(requestCode)
-                    awaitClose {
-                        Shizuku.removeRequestPermissionResultListener(listener)
-                    }
-                }.catch { e ->
-                    Timber.e(e, "Error in permission request flow")
-                    emit(false)
-                }.first()
-            }?.also { granted ->
+                }
+                Shizuku.addRequestPermissionResultListener(listener)
+                Timber.d("Requesting Shizuku permission with code=%d", requestCode)
+                Shizuku.requestPermission(requestCode)
+                awaitClose {
+                    Shizuku.removeRequestPermissionResultListener(listener)
+                }
+            }.catch { e ->
+                Timber.e(e, "Error in permission request flow")
+                emit(false)
+            }.first().also { granted ->
                 Timber.d("Shizuku permission %s", if (granted) "granted" else "denied")
-            } ?: false
+            }
         } catch (e: Exception) {
             Timber.e(e, "Error requesting permission")
             false
