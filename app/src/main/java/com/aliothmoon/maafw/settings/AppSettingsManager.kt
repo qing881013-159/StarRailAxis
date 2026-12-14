@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.aliothmoon.maafw.BuildConfig
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.domain.EventNotificationLevel
+import com.aliothmoon.maafw.domain.GameTarget
 import com.aliothmoon.maafw.domain.OverlayControlMode
 import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.domain.RunMode
@@ -77,6 +78,7 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
             with(AppSettingsSchema) {
                 listOf(
                     runMode to AppSettings::runMode,
+                    gameTarget to AppSettings::gameTarget,
                     overlayControlMode to AppSettings::overlayControlMode,
                     screenSaverEnabled to AppSettings::screenSaverEnabled,
                     closeAppAfterTask to AppSettings::closeAppAfterTask,
@@ -132,6 +134,9 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
 
     private val _runMode = MutableStateFlow(parseRunMode(defaults.runMode))
     override val runMode: StateFlow<RunMode> = _runMode.asStateFlow()
+
+    private val _gameTarget = MutableStateFlow(GameTarget.fromId(defaults.gameTarget))
+    override val gameTarget: StateFlow<GameTarget> = _gameTarget.asStateFlow()
 
     private val _overlayControlMode = MutableStateFlow(parseOverlayMode(defaults.overlayControlMode))
     override val overlayControlMode: StateFlow<OverlayControlMode> = _overlayControlMode.asStateFlow()
@@ -225,6 +230,7 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
                 _shizukuLaunchPackage.value = s.shizukuLaunchPackage
                 _shizukuShortcutEnabled.value = s.shizukuShortcutEnabled.toBoolean()
                 _runMode.value = parseRunMode(s.runMode)
+                _gameTarget.value = GameTarget.fromId(s.gameTarget)
                 _overlayControlMode.value = parseOverlayMode(s.overlayControlMode)
                 _screenSaverEnabled.value = s.screenSaverEnabled.toBoolean()
                 _closeAppAfterTask.value = s.closeAppAfterTask.toBoolean()
@@ -274,6 +280,10 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
 
     override suspend fun setRunMode(mode: RunMode): Unit = with(AppSettingsSchema) {
         context.dataStore.edit { it[runMode] = mode.name }
+    }
+
+    override suspend fun setGameTarget(target: GameTarget): Unit = with(AppSettingsSchema) {
+        context.dataStore.edit { it[gameTarget] = target.id }
     }
 
     override suspend fun setOverlayControlMode(mode: OverlayControlMode): Unit = with(AppSettingsSchema) {

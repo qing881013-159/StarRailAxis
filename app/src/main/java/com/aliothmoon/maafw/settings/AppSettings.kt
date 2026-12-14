@@ -37,6 +37,10 @@ data class AppSettings(
     @PrefKey(default = "BACKGROUND")
     val runMode: String = "BACKGROUND",
 
+    /** [com.aliothmoon.maafw.domain.GameTarget] 的 id；新任务默认目标 */
+    @PrefKey(default = "star_rail")
+    val gameTarget: String = "star_rail",
+
     /** [com.aliothmoon.maafw.domain.OverlayControlMode] 的 name；仅前台模式生效 */
     @PrefKey(default = "FLOAT_BALL")
     val overlayControlMode: String = "FLOAT_BALL",

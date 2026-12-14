@@ -64,6 +64,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aliothmoon.maafw.constant.AppPaths
+import com.aliothmoon.maafw.domain.GameTarget
 import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.editor.UserStep
 import com.aliothmoon.maafw.editor.UserStepType
@@ -96,7 +97,6 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.time.Duration.Companion.seconds
 
-private const val DEFAULT_PACKAGE = "com.miHoYo.hkrpg"
 private const val EDIT_SESSION_MS = 6L * 60 * 60 * 1000
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -124,6 +124,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
 
     val runnerState by runnerPort.state.collectAsStateWithLifecycle()
     val runMode by settings.runMode.collectAsStateWithLifecycle()
+    val targetGame by settings.gameTarget.collectAsStateWithLifecycle()
     val resolutionPreset by settings.resolutionPreset.collectAsStateWithLifecycle()
     val markers by previewPort.markers.collectAsStateWithLifecycle()
     val surfaceEpoch by previewPort.surfaceEpoch.collectAsStateWithLifecycle()
@@ -220,7 +221,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
     )
 
     fun newTask() {
-        val task = UserTask()
+        val task = UserTask(packageName = targetGame.packageName)
         val newData = data.copy(tasks = data.tasks + task)
         data = newData
         store.save(newData)
@@ -236,7 +237,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
     }
 
     fun startEditSession() {
-        val packageName = selected?.packageName?.takeIf { it.isNotBlank() } ?: DEFAULT_PACKAGE
+        val packageName = selected?.packageName?.takeIf { it.isNotBlank() } ?: targetGame.packageName
         scope.launch {
             val installed = runCatching { withContext(Dispatchers.IO) { installer.ensureInstalled() } }.getOrNull()
             if (installed == null) {
@@ -382,13 +383,23 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-                value = selected.packageName,
-                onValueChange = { value -> updateTask { it.copy(packageName = value) } },
-                label = { Text("目标应用包名") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Text("目标游戏", style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GameTarget.entries.forEach { target ->
+                    FilterChip(
+                        selected = selected.packageName == target.packageName,
+                        onClick = { updateTask { it.copy(packageName = target.packageName) } },
+                        label = { Text(target.label) },
+                    )
+                }
+            }
+            if (GameTarget.fromPackage(selected.packageName) == null) {
+                Text(
+                    "当前自定义任务包：${selected.packageName}",
+                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFD32F2F),
+                )
+            }
             Spacer(Modifier.height(8.dp))
             Text("步骤", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
             selected.steps.forEachIndexed { index, step ->

@@ -1,5 +1,6 @@
 package com.aliothmoon.maafw.settings
 
+import com.aliothmoon.maafw.domain.GameTarget
 import com.aliothmoon.maafw.domain.OverlayControlMode
 import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.domain.UnlockCredential
@@ -34,6 +35,12 @@ class FakeAppSettingsGateway : AppSettingsGateway {
 
     override suspend fun setRunMode(mode: RunMode) {
         runMode.value = mode
+    }
+
+    override val gameTarget = MutableStateFlow(GameTarget.STAR_RAIL)
+
+    override suspend fun setGameTarget(target: GameTarget) {
+        gameTarget.value = target
     }
 
     override val overlayControlMode = MutableStateFlow(OverlayControlMode.FLOAT_BALL)

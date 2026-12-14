@@ -38,6 +38,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aliothmoon.maafw.domain.GameTarget
+import com.aliothmoon.maafw.settings.AppSettingsGateway
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,7 +138,7 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.md),
         ) {
             OverviewCard(state, update, onSettingsIntent)
-            SettingSearchTarget(SettingAnchors.RESOURCE) { ResourceCard(state, onIntent) }
+            SettingSearchTarget(SettingAnchors.RESOURCE) { ResourceCard(state) }
             // 出不出卡得在锚点外判断：锚点的 Box 里空着也占一份 spacedBy 间距
             state.environment?.takeIf { it.controllerCandidates.size >= 2 }?.let { environment ->
                 SettingSearchTarget(SettingAnchors.CONTROLLER) { ControllerCard(environment, state, onIntent) }
@@ -661,32 +667,25 @@ private fun ControllerCard(
 }
 
 /**
- * 资源选择：MaaSingleChoiceFlow（描边胶囊，与悬浮窗/主题等单选项一致）
+ * “服务器”目标：星铁 / 云星铁。包名由应用内提供，不再让用户手填地址。
  */
 @Composable
-private fun ResourceCard(state: SessionUiState, onIntent: (SessionIntent) -> Unit) {
+private fun ResourceCard(state: SessionUiState) {
+    val settings = koinInject<AppSettingsGateway>()
+    val scope = rememberCoroutineScope()
+    val target by settings.gameTarget.collectAsStateWithLifecycle()
     MaaCard(
         title = stringResource(R.string.settings_resource),
         collapsible = true,
         initiallyExpanded = false,
-        summary = state.environment?.resource?.label,
+        summary = target.label,
         revealToken = anchorRevealToken(SettingAnchors.RESOURCE),
     ) {
-        val environment = state.environment
-        val candidates = environment?.resourceCandidates.orEmpty()
-        if (candidates.isEmpty()) {
-            Text(
-                text = stringResource(R.string.settings_no_resources),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            MaaSingleChoiceFlow(
-                options = candidates.map { it.name to it.label },
-                selected = environment?.resource?.name ?: "",
-                enabled = !state.configurationLocked,
-                onSelect = { onIntent(SessionIntent.SelectResource(it)) },
-            )
-        }
+        MaaSingleChoiceFlow(
+            options = GameTarget.entries.map { it.id to it.label },
+            selected = target.id,
+            enabled = !state.configurationLocked,
+            onSelect = { id -> scope.launch { settings.setGameTarget(GameTarget.fromId(id)) } },
+        )
     }
 }

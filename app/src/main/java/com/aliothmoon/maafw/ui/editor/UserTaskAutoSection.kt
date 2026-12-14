@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aliothmoon.maafw.domain.GameTarget
 import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.editor.UserTask
 import com.aliothmoon.maafw.editor.UserTaskData
@@ -122,7 +123,7 @@ fun UserTaskAutoSection(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(task.name)
                                 Text(
-                                    "${task.steps.size} 步 · ${task.packageName}",
+                                    "${task.steps.size} 步 · ${GameTarget.fromPackage(task.packageName)?.label ?: task.packageName}",
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                             }

@@ -1,5 +1,6 @@
 package com.aliothmoon.maafw.settings
 
+import com.aliothmoon.maafw.domain.GameTarget
 import com.aliothmoon.maafw.domain.OverlayControlMode
 import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.runner.ResolutionPreset
@@ -19,6 +20,10 @@ interface AppSettingsGateway {
 
     val runMode: StateFlow<RunMode>
     suspend fun setRunMode(mode: RunMode)
+
+    /** 首页“服务器”与新建用户任务的默认游戏目标 */
+    val gameTarget: StateFlow<GameTarget>
+    suspend fun setGameTarget(target: GameTarget)
 
     val overlayControlMode: StateFlow<OverlayControlMode>
     suspend fun setOverlayControlMode(mode: OverlayControlMode)
