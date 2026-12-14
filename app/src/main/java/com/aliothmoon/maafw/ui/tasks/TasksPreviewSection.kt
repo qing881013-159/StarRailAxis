@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -251,6 +252,7 @@ internal fun FullscreenPreview(
     resolution: DisplayResolution,
     onExit: () -> Unit,
     onTouch: (x: Int, y: Int, action: PreviewTouchAction, contact: Int) -> Unit,
+    actions: @Composable BoxScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val activity = LocalContext.current.findActivity()
@@ -303,6 +305,7 @@ internal fun FullscreenPreview(
                 modifier = Modifier.size(MaaDesignTokens.IconSize.md),
             )
         }
+        actions()
     }
 }
 

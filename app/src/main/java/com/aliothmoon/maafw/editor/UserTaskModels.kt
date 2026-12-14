@@ -25,6 +25,12 @@ data class UserStep(
     val templateId: String? = null,
     val threshold: Float = 0.8f,
     val waitMs: Long = 1000L,
+    /** 录制滑动：0..1 归一化坐标，运行时按当前虚拟屏分辨率换算 */
+    val fromX: Float = 0f,
+    val fromY: Float = 0f,
+    val toX: Float = 0f,
+    val toY: Float = 0f,
+    val durationMs: Long = 300L,
     val label: String = "",
 )
 
@@ -32,6 +38,7 @@ data class UserStep(
 enum class UserStepType {
     CLICK_TEMPLATE,
     WAIT,
+    SWIPE,
 }
 
 @Serializable

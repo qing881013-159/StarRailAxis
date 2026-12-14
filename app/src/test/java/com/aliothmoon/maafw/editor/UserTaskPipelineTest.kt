@@ -1,5 +1,6 @@
 package com.aliothmoon.maafw.editor
 
+import com.aliothmoon.maafw.runner.DisplayResolution
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -46,6 +47,34 @@ class UserTaskPipelineTest {
         assertEquals("DoNothing", wait["action"]!!.jsonPrimitive.content)
         assertEquals("1500", wait["post_delay"]!!.jsonPrimitive.content)
         assertEquals(0, wait["next"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun buildsSwipeUsingCurrentResolution() {
+        val task = UserTask(
+            id = "task-swipe",
+            steps = listOf(
+                UserStep(
+                    id = "step-swipe",
+                    type = UserStepType.SWIPE,
+                    fromX = 0.25f,
+                    fromY = 0.5f,
+                    toX = 0.75f,
+                    toY = 0.5f,
+                    durationMs = 450L,
+                ),
+            ),
+        )
+        val pipeline = UserTaskPipeline.build(task, emptyList(), DisplayResolution(1920, 1080))
+
+        val swipe = pipeline["Step_0"]!!.jsonObject
+        assertEquals("DirectHit", swipe["recognition"]!!.jsonPrimitive.content)
+        assertEquals("Swipe", swipe["action"]!!.jsonPrimitive.content)
+        assertEquals("480", swipe["begin"]!!.jsonArray[0].jsonPrimitive.content)
+        assertEquals("540", swipe["begin"]!!.jsonArray[1].jsonPrimitive.content)
+        assertEquals("1440", swipe["end"]!!.jsonArray[0].jsonPrimitive.content)
+        assertEquals("540", swipe["end"]!!.jsonArray[1].jsonPrimitive.content)
+        assertEquals("450", swipe["duration"]!!.jsonPrimitive.content)
     }
 
     @Test

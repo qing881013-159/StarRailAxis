@@ -1,6 +1,7 @@
 package com.aliothmoon.maafw.editor
 
 import com.aliothmoon.maafw.constant.AppPaths
+import com.aliothmoon.maafw.runner.DisplayResolution
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -47,7 +48,11 @@ class UserTaskStore(
     fun templateFile(template: UserTemplate): File = File(templatesDir, template.fileName)
 
     /** 生成 MaaFramework 可直接加载的 resource 目录，返回其根路径。 */
-    fun materializeResource(task: UserTask, data: UserTaskData): File {
+    fun materializeResource(
+        task: UserTask,
+        data: UserTaskData,
+        resolution: DisplayResolution = DisplayResolution(1280, 720),
+    ): File {
         val resourceDir = File(resourcesDir, task.id)
         resourceDir.deleteRecursively()
         val pipelineDir = File(resourceDir, "pipeline").apply { mkdirs() }
@@ -64,7 +69,7 @@ class UserTaskStore(
             }
         }
 
-        val pipeline: JsonObject = UserTaskPipeline.build(task, data.templates)
+        val pipeline: JsonObject = UserTaskPipeline.build(task, data.templates, resolution)
         File(pipelineDir, "task.json").writeText(
             json.encodeToString(JsonObject.serializer(), pipeline),
         )

@@ -2,6 +2,7 @@ package com.aliothmoon.maafw.ui.editor
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.Image
@@ -21,7 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
@@ -35,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +56,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aliothmoon.maafw.constant.AppPaths
 import com.aliothmoon.maafw.domain.RunMode
@@ -70,9 +77,9 @@ import com.aliothmoon.maafw.runner.RunnerPort
 import com.aliothmoon.maafw.runner.isBusy
 import com.aliothmoon.maafw.session.PreviewTouchAction
 import com.aliothmoon.maafw.settings.AppSettingsGateway
-import com.aliothmoon.maafw.ui.components.MaaPreviewSurface
-import com.aliothmoon.maafw.ui.components.MaaTouchOverlay
+import com.aliothmoon.maafw.ui.tasks.FullscreenPreview
 import com.aliothmoon.maafw.ui.tasks.previewTouchInput
+import com.aliothmoon.maafw.ui.tasks.rememberMovablePreview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,6 +87,8 @@ import org.koin.compose.koinInject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.time.Duration.Companion.seconds
 
 private const val DEFAULT_PACKAGE = "com.miHoYo.hkrpg"
@@ -102,6 +111,11 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
     var message by remember { mutableStateOf("") }
     var screenshot by remember { mutableStateOf<File?>(null) }
     var showCrop by remember { mutableStateOf(false) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var recordingSwipe by remember { mutableStateOf(false) }
+    var swipeContact by remember { mutableStateOf(-1) }
+    var swipeStartNorm by remember { mutableStateOf<Offset?>(null) }
+    var swipeStartAt by remember { mutableStateOf(0L) }
 
     val runnerState by runnerPort.state.collectAsStateWithLifecycle()
     val runMode by settings.runMode.collectAsStateWithLifecycle()
@@ -117,6 +131,15 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
         selectedTaskId = data.tasks.firstOrNull()?.id
     }
 
+    LaunchedEffect(busy) {
+        if (!busy) {
+            fullscreen = false
+            recordingSwipe = false
+            swipeContact = -1
+            swipeStartNorm = null
+        }
+    }
+
     val selected = data.tasks.firstOrNull { it.id == selectedTaskId }
 
     fun updateTask(transform: (UserTask) -> UserTask) {
@@ -126,6 +149,70 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
         data = newData
         store.save(newData)
     }
+
+    fun addSwipeStep(from: Offset, to: Offset, durationMs: Long) {
+        updateTask { task ->
+            task.copy(
+                steps = task.steps + UserStep(
+                    type = UserStepType.SWIPE,
+                    fromX = from.x.coerceIn(0f, 1f),
+                    fromY = from.y.coerceIn(0f, 1f),
+                    toX = to.x.coerceIn(0f, 1f),
+                    toY = to.y.coerceIn(0f, 1f),
+                    durationMs = durationMs,
+                ),
+            )
+        }
+        message = "已添加滑动步骤"
+    }
+
+    fun handleTouch(x: Int, y: Int, action: PreviewTouchAction, contact: Int) {
+        val nx = x.toFloat() / resolution.width
+        val ny = y.toFloat() / resolution.height
+        if (action == PreviewTouchAction.Down && recordingSwipe && swipeContact == -1) {
+            swipeContact = contact
+            swipeStartNorm = Offset(nx, ny)
+            swipeStartAt = SystemClock.elapsedRealtime()
+        }
+        if (action == PreviewTouchAction.Up && recordingSwipe && contact == swipeContact) {
+            val start = swipeStartNorm
+            val duration = (SystemClock.elapsedRealtime() - swipeStartAt).coerceIn(80L, 2000L)
+            if (start != null) {
+                val distance = hypot(
+                    (nx - start.x) * resolution.width,
+                    (ny - start.y) * resolution.height,
+                )
+                if (distance >= resolution.width * 0.02f) {
+                    addSwipeStep(start, Offset(nx, ny), duration)
+                }
+            }
+            recordingSwipe = false
+            swipeContact = -1
+            swipeStartNorm = null
+            swipeStartAt = 0L
+        }
+        when (action) {
+            PreviewTouchAction.Down -> previewPort.touchDown(x, y, contact)
+            PreviewTouchAction.Move -> previewPort.touchMove(x, y, contact)
+            PreviewTouchAction.Up -> previewPort.touchUp(x, y, contact)
+        }
+    }
+
+    val currentTouch = rememberUpdatedState<(Int, Int, PreviewTouchAction, Int) -> Unit>(
+        newValue = { x, y, action, contact -> handleTouch(x, y, action, contact) },
+    )
+    val touchInput: (Int, Int, PreviewTouchAction, Int) -> Unit = { x, y, action, contact ->
+        currentTouch.value(x, y, action, contact)
+    }
+    val previewContent = rememberMovablePreview(
+        resolution = resolution,
+        markers = { markers },
+        fps = { null },
+        surfaceEpoch = { surfaceEpoch },
+        onSurfaceCreated = {},
+        onSurfaceAvailable = { previewPort.attachSurface(it) },
+        onSurfaceDestroyed = { previewPort.detachSurface() },
+    )
 
     fun newTask() {
         val task = UserTask()
@@ -160,7 +247,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
                 packageName = packageName,
                 steps = listOf(UserStep(type = UserStepType.WAIT, waitMs = EDIT_SESSION_MS)),
             )
-            val resource = runCatching { store.materializeResource(session, store.load()) }.getOrNull()
+            val resource = runCatching { store.materializeResource(session, store.load(), resolution) }.getOrNull()
             if (resource == null) {
                 message = "无法生成编辑资源"
                 return@launch
@@ -203,7 +290,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
                 return@launch
             }
             val currentData = store.load()
-            val resource = runCatching { store.materializeResource(task, currentData) }.getOrNull()
+            val resource = runCatching { store.materializeResource(task, currentData, resolution) }.getOrNull()
             if (resource == null) {
                 message = "任务资源生成失败"
                 return@launch
@@ -220,12 +307,16 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
             .padding(16.dp),
     ) {
         Text("任务编辑", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
-        Text("在虚拟屏中打开游戏，截图选区生成模板，再编排识别点击和等待步骤。")
+        Text("在虚拟屏中打开游戏，全屏预览后截图选区生成模板，再编排识别点击、等待和滑动步骤。")
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Button(onClick = { startEditSession() }, enabled = !busy) { Text("启动虚拟屏") }
             OutlinedButton(onClick = { stopRun() }, enabled = busy) { Text("停止") }
             OutlinedButton(onClick = { capture() }, enabled = busy && selected != null) { Text("截图选区") }
+            OutlinedButton(onClick = { fullscreen = true }, enabled = busy) { Text("全屏虚拟屏") }
         }
         if (message.isNotBlank()) Text(message, modifier = Modifier.padding(top = 6.dp))
         if (userTaskStatus.isNotBlank()) Text(userTaskStatus, modifier = Modifier.padding(top = 4.dp))
@@ -233,28 +324,23 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
         if (busy) {
             Spacer(Modifier.height(8.dp))
             Card(modifier = Modifier.fillMaxWidth()) {
-                MaaPreviewSurface(
-                    resolution = resolution,
-                    surfaceEpoch = surfaceEpoch,
-                    onSurfaceCreated = {},
-                    onSurfaceAvailable = { previewPort.attachSurface(it) },
-                    onSurfaceDestroyed = { previewPort.detachSurface() },
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(resolution.width.toFloat() / resolution.height),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    MaaTouchOverlay(markers = markers, resolution = resolution, modifier = Modifier.fillMaxSize())
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .previewTouchInput(resolution) { x, y, action, contact ->
-                                when (action) {
-                                    PreviewTouchAction.Down -> previewPort.touchDown(x, y, contact)
-                                    PreviewTouchAction.Move -> previewPort.touchMove(x, y, contact)
-                                    PreviewTouchAction.Up -> previewPort.touchUp(x, y, contact)
-                                }
-                            },
-                    )
+                    if (fullscreen) {
+                        Text("虚拟屏已全屏显示")
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .previewTouchInput(resolution, touchInput),
+                        ) {
+                            previewContent()
+                        }
+                    }
                 }
             }
             if (runMode != RunMode.BACKGROUND) {
@@ -308,6 +394,10 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { addWait() }) { Text("添加等待") }
+                OutlinedButton(
+                    onClick = { recordingSwipe = true; fullscreen = true },
+                    enabled = busy,
+                ) { Text("录制滑动") }
                 OutlinedButton(onClick = { capture() }, enabled = busy) { Text("截图并添加点击") }
             }
             Spacer(Modifier.height(8.dp))
@@ -319,7 +409,48 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
 
         Spacer(Modifier.height(16.dp))
         Surface(color = Color(0x11000000)) {
-            Text("修改会自动保存；运行任务会启动目标应用并按步骤识别点击。", modifier = Modifier.padding(8.dp))
+            Text("修改会自动保存；运行任务会启动目标应用并按步骤执行识别点击、等待和滑动。", modifier = Modifier.padding(8.dp))
+        }
+    }
+
+    if (fullscreen && busy) {
+        Dialog(
+            onDismissRequest = { fullscreen = false; recordingSwipe = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+            ),
+        ) {
+            FullscreenPreview(
+                resolution = resolution,
+                onExit = { fullscreen = false; recordingSwipe = false },
+                onTouch = touchInput,
+                actions = {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = {
+                                recordingSwipe = !recordingSwipe
+                                swipeContact = -1
+                                swipeStartNorm = null
+                            },
+                        ) { Text(if (recordingSwipe) "取消录制" else "录制滑动") }
+                        ExtendedFloatingActionButton(
+                            onClick = { capture() },
+                            icon = { Icon(Icons.Outlined.PhotoCamera, contentDescription = "截图") },
+                            text = { Text("截图") },
+                        )
+                    }
+                },
+            ) { previewContent() }
         }
     }
 
@@ -351,6 +482,9 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
 
 private fun stepLabel(step: UserStep, templates: List<UserTemplate>): String = when (step.type) {
     UserStepType.WAIT -> "等待 ${step.waitMs} ms"
+    UserStepType.SWIPE ->
+        "录制滑动 ${(step.fromX * 100).toInt()}%,${(step.fromY * 100).toInt()}% → " +
+            "${(step.toX * 100).toInt()}%,${(step.toY * 100).toInt()}%（${step.durationMs}ms）"
     UserStepType.CLICK_TEMPLATE -> {
         val template = templates.firstOrNull { it.id == step.templateId }
         "识别并点击 ${template?.name ?: "模板"}（阈值 ${step.threshold}）"
@@ -366,71 +500,186 @@ private fun CropDialog(
     val bitmap = remember(file) { BitmapFactory.decodeFile(file.absolutePath) }
     var name by remember { mutableStateOf("模板") }
     var selection by remember { mutableStateOf<Rect?>(null) }
-    var start by remember { mutableStateOf<Offset?>(null) }
+    var dragMode by remember { mutableStateOf(CropDragMode.NONE) }
+    var dragBase by remember { mutableStateOf<Rect?>(null) }
+    var dragStart by remember { mutableStateOf<Offset?>(null) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("拖拽框选模板区域")
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "截图裁剪",
+                        style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selection != null) {
+                        TextButton(
+                            onClick = {
+                                selection = null
+                                dragMode = CropDragMode.NONE
+                                dragBase = null
+                                dragStart = null
+                            },
+                        ) { Text("重新框选") }
+                    }
+                }
+                Text("拖拽选区；拖动选区内部移动，拖动四角调整大小。")
                 if (bitmap == null) {
                     Text("无法读取截图")
                     TextButton(onClick = onDismiss) { Text("关闭") }
                 } else {
                     Box(
                         modifier = Modifier
+                            .weight(1f)
                             .fillMaxWidth()
-                            .aspectRatio(bitmap.width.toFloat() / bitmap.height)
-                            .onSizeChanged { boxSize = it }
-                            .pointerInput(bitmap, boxSize) {
-                                detectDragGestures(
-                                    onDragStart = { offset ->
-                                        if (boxSize.width > 0 && boxSize.height > 0) {
-                                            start = Offset(offset.x / boxSize.width, offset.y / boxSize.height)
-                                            selection = start?.let { it ->
-                                                Rect(it.x, it.y, it.x, it.y)
-                                            }
-                                        }
-                                    },
-                                    onDrag = { change, _ ->
-                                        change.consume()
-                                        val begin = start
-                                        if (begin != null && boxSize.width > 0 && boxSize.height > 0) {
-                                            val current = Offset(
-                                                change.position.x / boxSize.width,
-                                                change.position.y / boxSize.height,
-                                            )
-                                            selection = Rect(
-                                                minOf(begin.x, current.x),
-                                                minOf(begin.y, current.y),
-                                                maxOf(begin.x, current.x),
-                                                maxOf(begin.y, current.y),
-                                            )
-                                        }
-                                    },
-                                )
-                            },
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = "截图",
-                            contentScale = ContentScale.FillBounds,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        val chosen = selection
-                        if (chosen != null) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawRect(
-                                    color = Color.Cyan.copy(alpha = 0.18f),
-                                    topLeft = Offset(chosen.left * size.width, chosen.top * size.height),
-                                    size = Size(chosen.width * size.width, chosen.height * size.height),
+                        Box(
+                            modifier = Modifier
+                                .aspectRatio(
+                                    bitmap.width.toFloat() / bitmap.height,
+                                    matchHeightConstraintsFirst = true,
                                 )
-                                drawRect(
-                                    color = Color.Cyan,
-                                    topLeft = Offset(chosen.left * size.width, chosen.top * size.height),
-                                    size = Size(chosen.width * size.width, chosen.height * size.height),
-                                    style = Stroke(width = 2f),
-                                )
+                                .onSizeChanged { boxSize = it }
+                                .pointerInput(bitmap, boxSize) {
+                                    detectDragGestures(
+                                        onDragStart = { offset ->
+                                            if (boxSize.width <= 0 || boxSize.height <= 0) return@detectDragGestures
+                                            val n = normalized(offset, boxSize)
+                                            val current = selection
+                                            val handle = current?.let { handleAt(it, n) }
+                                            when {
+                                                handle != null -> {
+                                                    dragMode = handle
+                                                    dragBase = current
+                                                    dragStart = n
+                                                }
+                                                current != null &&
+                                                    n.x >= current.left && n.x <= current.right &&
+                                                    n.y >= current.top && n.y <= current.bottom -> {
+                                                    dragMode = CropDragMode.MOVE
+                                                    dragBase = current
+                                                    dragStart = n
+                                                }
+                                                else -> {
+                                                    dragMode = CropDragMode.NEW
+                                                    dragBase = null
+                                                    dragStart = n
+                                                    selection = Rect(n.x, n.y, n.x, n.y)
+                                                }
+                                            }
+                                        },
+                                        onDrag = { change, _ ->
+                                            change.consume()
+                                            val n = normalized(change.position, boxSize)
+                                            when (dragMode) {
+                                                CropDragMode.NEW -> {
+                                                    val s = dragStart ?: return@detectDragGestures
+                                                    selection = Rect(
+                                                        minOf(s.x, n.x),
+                                                        minOf(s.y, n.y),
+                                                        maxOf(s.x, n.x),
+                                                        maxOf(s.y, n.y),
+                                                    )
+                                                }
+                                                CropDragMode.MOVE -> {
+                                                    val base = dragBase ?: return@detectDragGestures
+                                                    val s = dragStart ?: return@detectDragGestures
+                                                    val w = base.width
+                                                    val h = base.height
+                                                    val left = (base.left + (n.x - s.x)).coerceIn(0f, 1f - w)
+                                                    val top = (base.top + (n.y - s.y)).coerceIn(0f, 1f - h)
+                                                    selection = Rect(left, top, left + w, top + h)
+                                                }
+                                                CropDragMode.RESIZE_TL,
+                                                CropDragMode.RESIZE_TR,
+                                                CropDragMode.RESIZE_BL,
+                                                CropDragMode.RESIZE_BR -> {
+                                                    val base = dragBase ?: return@detectDragGestures
+                                                    var l = base.left
+                                                    var t = base.top
+                                                    var r = base.right
+                                                    var b = base.bottom
+                                                    when (dragMode) {
+                                                        CropDragMode.RESIZE_TL -> { l = n.x; t = n.y }
+                                                        CropDragMode.RESIZE_TR -> { r = n.x; t = n.y }
+                                                        CropDragMode.RESIZE_BL -> { l = n.x; b = n.y }
+                                                        CropDragMode.RESIZE_BR -> { r = n.x; b = n.y }
+                                                        else -> Unit
+                                                    }
+                                                    selection = Rect(
+                                                        minOf(l, r),
+                                                        minOf(t, b),
+                                                        maxOf(l, r),
+                                                        maxOf(t, b),
+                                                    )
+                                                }
+                                                CropDragMode.NONE -> Unit
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            dragMode = CropDragMode.NONE
+                                            dragBase = null
+                                            dragStart = null
+                                            val s = selection
+                                            if (s == null || s.width < 0.01f || s.height < 0.01f) {
+                                                selection = null
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            dragMode = CropDragMode.NONE
+                                            dragBase = null
+                                            dragStart = null
+                                        },
+                                    )
+                                },
+                        ) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = "截图",
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            val chosen = selection
+                            if (chosen != null) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val left = chosen.left * size.width
+                                    val top = chosen.top * size.height
+                                    val w = chosen.width * size.width
+                                    val h = chosen.height * size.height
+                                    drawRect(
+                                        color = Color.Cyan.copy(alpha = 0.18f),
+                                        topLeft = Offset(left, top),
+                                        size = Size(w, h),
+                                    )
+                                    drawRect(
+                                        color = Color.Cyan,
+                                        topLeft = Offset(left, top),
+                                        size = Size(w, h),
+                                        style = Stroke(width = 2f),
+                                    )
+                                    listOf(
+                                        Offset(left, top),
+                                        Offset(left + w, top),
+                                        Offset(left, top + h),
+                                        Offset(left + w, top + h),
+                                    ).forEach { center ->
+                                        drawCircle(Color.Cyan, radius = 10f, center = center)
+                                        drawCircle(Color.White, radius = 5f, center = center)
+                                    }
+                                }
                             }
                         }
                     }
@@ -464,5 +713,36 @@ private fun CropDialog(
                 }
             }
         }
+    }
+}
+
+private enum class CropDragMode {
+    NONE,
+    NEW,
+    MOVE,
+    RESIZE_TL,
+    RESIZE_TR,
+    RESIZE_BL,
+    RESIZE_BR,
+}
+
+private fun normalized(offset: Offset, size: IntSize): Offset =
+    Offset(
+        (offset.x / size.width).coerceIn(0f, 1f),
+        (offset.y / size.height).coerceIn(0f, 1f),
+    )
+
+private fun handleAt(rect: Rect, point: Offset): CropDragMode? {
+    val threshold = 0.06f
+    val top = abs(point.y - rect.top) <= threshold
+    val bottom = abs(point.y - rect.bottom) <= threshold
+    val left = abs(point.x - rect.left) <= threshold
+    val right = abs(point.x - rect.right) <= threshold
+    return when {
+        left && top -> CropDragMode.RESIZE_TL
+        right && top -> CropDragMode.RESIZE_TR
+        left && bottom -> CropDragMode.RESIZE_BL
+        right && bottom -> CropDragMode.RESIZE_BR
+        else -> null
     }
 }
