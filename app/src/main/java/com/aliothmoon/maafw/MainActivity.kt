@@ -10,10 +10,15 @@ import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.aliothmoon.maafw.settings.AppSettingsManager
@@ -21,10 +26,12 @@ import com.aliothmoon.maafw.privileged.RemoteAccessCoordinator
 import com.aliothmoon.maafw.theme.ProvideUiScale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aliothmoon.maafw.ui.AppRoot
+import com.aliothmoon.maafw.ui.BrandSplashScreen
 import com.aliothmoon.maafw.ui.pip.LocalIsInPip
 import com.aliothmoon.maafw.ui.pip.PipController
 import com.aliothmoon.maafw.ui.pip.PipHost
 import com.aliothmoon.maafw.ui.pip.PipRequest
+import kotlinx.coroutines.delay
 import org.koin.android.ext.android.inject
 
 class MainActivity : AppCompatActivity(), PipHost {
@@ -47,12 +54,25 @@ class MainActivity : AppCompatActivity(), PipHost {
 
         setContent {
             val uiScale by appSettings.uiScale.collectAsStateWithLifecycle()
-            CompositionLocalProvider(LocalIsInPip provides isInPip) {
-                // 设置搜索的定位请求要跨 tab 与子页面，挂在最外层，整棵树的锚点都看得见
-                ProvideSettingSearch(searchNavigator) {
-                    ProvideUiScale(uiScale) {
-                        AppRoot(onDarkThemeChanged = ::applyEdgeToEdge)
+            val loaded by appSettings.loaded.collectAsStateWithLifecycle()
+            var showBrandSplash by remember { mutableStateOf(true) }
+            LaunchedEffect(loaded) {
+                if (loaded) {
+                    delay(1_200)
+                    showBrandSplash = false
+                }
+            }
+            Box(modifier = Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalIsInPip provides isInPip) {
+                    // 设置搜索的定位请求要跨 tab 与子页面，挂在最外层，整棵树的锚点都看得见
+                    ProvideSettingSearch(searchNavigator) {
+                        ProvideUiScale(uiScale) {
+                            AppRoot(onDarkThemeChanged = ::applyEdgeToEdge)
+                        }
                     }
+                }
+                if (showBrandSplash) {
+                    BrandSplashScreen()
                 }
             }
         }
