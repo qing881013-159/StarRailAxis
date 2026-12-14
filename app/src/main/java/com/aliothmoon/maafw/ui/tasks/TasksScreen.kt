@@ -44,6 +44,7 @@ import com.aliothmoon.maafw.runner.isBusy
 import com.aliothmoon.maafw.session.SessionIntent
 import com.aliothmoon.maafw.session.SessionUiState
 import com.aliothmoon.maafw.theme.MaaDesignTokens
+import com.aliothmoon.maafw.ui.editor.UserTaskAutoSection
 import com.aliothmoon.maafw.theme.MaaMotion
 import com.aliothmoon.maafw.ui.components.MaaOutlinedButton
 import com.aliothmoon.maafw.ui.pip.LocalIsInPip
@@ -211,6 +212,7 @@ private fun TasksContent(
                         .padding(top = MaaDesignTokens.Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.md),
                 ) {
+                    UserTaskAutoSection(isActivePage = isActivePage)
                     LivePreview(
                         resolution = state.previewResolution,
                         running = state.runner.phase.isBusy,

@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.KeyguardManager
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.config.UserConfigurationStore
+import com.aliothmoon.maafw.editor.UserTaskRunner
 import com.aliothmoon.maafw.config.passwordPlaintexts
 import com.aliothmoon.maafw.i18n.LocalizedTextRenderer
 import com.aliothmoon.maafw.overlay.OverlayController
@@ -122,6 +123,8 @@ val runnerModule = module {
     }
 
     single { RunSessionLogStore() }
+
+    single { UserTaskRunner(runnerPort = get(), servicePort = get()) }
 
     single {
         RunLogRecorder(

@@ -1,99 +1,90 @@
-# MaaFwApp
+# StarRailAxis 设备端自动化
 
-MaaFramework 的 Android GUI
-
-[![License](https://img.shields.io/github/license/Aliothmoon/MaaFwApp?style=flat-square&color=4a90d9)](./LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Android%209%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Aliothmoon/MaaFwApp)
-[![API](https://img.shields.io/badge/minSdk-28-green?style=flat-square)](https://developer.android.com/google/play/requirements/target-sdk)
-[![Commit Activity](https://img.shields.io/github/commit-activity/m/Aliothmoon/MaaFwApp?style=flat-square&color=00d4aa)](https://github.com/Aliothmoon/MaaFwApp/commits)
-[![Stars](https://img.shields.io/github/stars/Aliothmoon/MaaFwApp?style=flat-square&color=ffca28)](https://github.com/Aliothmoon/MaaFwApp/stargazers)
-
-## 项目简介
-
-MaaFwApp 是基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 的 Android 通用 GUI。资源开发者通过 [Project Interface V2](https://github.com/MaaXYZ/MaaFramework/blob/main/docs/zh_cn/3.3-ProjectInterfaceV2%E5%8D%8F%E8%AE%AE.md) 描述任务、选项和界面文本，用户即可在手机上配置并运行自动化任务。
-
-MaaFramework 跑在 [Shizuku](https://shizuku.rikka.app/) 或 root 拉起的特权进程里，截屏和点击走本机 native controller，不经过 adb。
-
-MaaFwApp 本身不包含具体业务资源。Android 上要把资源在**构建期**打进 APK。接入步骤见 [资源接入](INTEGRATION.md)。
+StarRailAxis 是基于 MaaFwApp / MaaFramework 的 Android 点击自动化应用，用于在手机本地通过虚拟屏运行「崩坏：星穹铁道」，用模板识别和点击编排任务。原排轴、伤害计算、机制模拟、Wiki 数据和相关 UI 已从工作区删除；旧计算归档、旧计算 APK、账号解析数据与 hsdsdb 伤害研究目录均已清理。
 
 ## 主要功能
 
-### 任务与资源
+### 自动任务
 
-- 支持 Project Interface V2 的任务、选项（选择 / 开关 / 多选 / 输入）、预设、分组、`import`、`global_option` 与国际化。
-- 任务说明支持 Markdown、文件路径和 http(s) 链接；首启欢迎、关于页的联系方式 / 许可 / 仓库地址取自 PI 顶层字段。
-- 可同时保存多份运行配置，配置之间互相独立；同一配置里允许重复添加同一任务。
-- 支持 PI 声明的 agent（自定义识别器 / 动作）。
+- 内置星铁 Project Interface：
+  - 启动星铁（官服）
+  - 启动星铁（云·官服）
+  - 启动星铁（B服）
+  - 启动星铁（国际服）
+- “我的任务”：列出在编辑页保存的用户任务，可直接运行。
+- 运行前通过 Shizuku 或 root 在虚拟屏上启动目标应用。
 
-### 运行与设备
+### 任务编辑
 
-- 后台模式：在虚拟屏上跑任务，手机可正常使用，分辨率可选 720P / 1080P。
-- 前台模式：直接操作当前屏幕；可用悬浮球或音量键呼出操作面板。
-- 后台运行时可自动熄屏挂机；定时触发支持亮屏并输入数字 PIN。
-- 运行中在系统通知里显示进度。
+“编辑”标签提供：
 
-### 定时、通知与诊断
+- 启动虚拟屏并实时预览
+- 在预览上触摸操作游戏
+- 截图当前虚拟屏
+- 拖拽框选区域
+- 保存为模板图片
+- 添加“识别模板并点击”步骤
+- 添加“等待”步骤
+- 删除步骤
+- 保存任务
+- 运行任务
 
-- 支持按规则定时执行，可绑定到指定运行配置。
-- 任务结束可发系统通知，也可推到 Server酱、Telegram、Discord、钉钉、KOOK、SMTP、Bark、Qmsg、Gotify 和自定义 Webhook。
-- 每次运行的日志可回看、导出；另有应用错误日志。
-- 资源可在 PI 里配置 Sentry 遥测；只有资源提供了配置、且用户未关闭「帮助改进本项目」时才会发送。任务失败时会附带该任务期间的运行日志与出错截图。
+步骤会转换成 MaaFramework pipeline：`StartApp`、`TemplateMatch`、`Click`、`DirectHit` 和 `post_delay`。
 
 ## 运行要求
 
-| 项目 | 要求 |
-|:---|:---|
-| 系统 | Android 9（API 28）及以上 |
-| 提权 | [Shizuku](https://shizuku.rikka.app/) 或 root，二选一，可在应用内切换 |
-| 资源 | 一份符合 Project Interface V2 的资源项目（已打进当前 APK） |
+- Android 9（API 28）及以上
+- Shizuku 或 root
+- 目标游戏已安装
+- 首次运行授予通知、电池白名单等权限
 
-不同资源可能还要求目标应用已安装、通知权限、电池白名单等，以对应资源项目的说明为准。没连上特权进程时只能看界面，不能跑任务。
+## 工程结构
 
-## 快速开始
+- `app/`：MaaFwApp 外壳、任务编辑页、用户任务执行
+- `hidden-api/`：Android 隐藏 API 桥接
+- `pi/`：星铁 Project Interface 与启动 pipeline
+- `pi-profile.yaml`：MaaFwApp 的资源打包配方
+- `LICENSE`：AGPL-3.0
+- 用户任务数据保存在应用外部私有目录的 `user_task/` 下，模板在 `user_task/templates/`
 
-### 使用已打包的应用
+## 构建
 
-1. 安装资源项目提供的 APK。
-2. 按提示授予通知、电池白名单等权限。
-3. 在应用里选择 Shizuku 或 root，完成授权并等到服务连上。
-4. 选择服务器（资源）、核对任务列表，开始运行。
+当前设备环境需要：
 
-### 接入自己的资源项目
+- JDK 17
+- Android SDK 37 平台与 build-tools
+- MaaFramework Android 产物（`scripts/setup_maa_framework.py`）
+- arm64 预编译 native：`libbridge.so`、`liblauncher.so`、`libagentexec.so` 和 `libc++_shared.so`
+- 本 arm64 主机上 x86_64 的 AAPT2/AIDL 通过 QEMU shim 运行
 
-1. 先按 [Project Interface V2 协议](https://github.com/MaaXYZ/MaaFramework/blob/main/docs/zh_cn/3.3-ProjectInterfaceV2%E5%8D%8F%E8%AE%AE.md) 写好 `interface.json` 和资源。开发和排查 Pipeline 请用 MaaFramework 提供的调试工具，不要把本应用当调试器。
-2. 拷贝 [`pi-profile.sample.yaml`](pi-profile.sample.yaml)，填资源路径和包名，放到本仓库之外。
-3. 在 `local.properties` 里写 `pi.profile=<配方的绝对路径>`（或设环境变量 `PI_PROFILE`）。
-4. 拉 MaaFramework 的 Android 产物并出包，详见 [资源接入](INTEGRATION.md)。
-
-换一份资源 = 换一份配方 + 重新出包，不必改本仓库的代码。
-
-## 资源开发
-
-- [Project Interface V2 协议](https://github.com/MaaXYZ/MaaFramework/blob/main/docs/zh_cn/3.3-ProjectInterfaceV2%E5%8D%8F%E8%AE%AE.md)
-- [MaaPracticeBoilerplate](https://github.com/MaaXYZ/MaaPracticeBoilerplate)
-- [把资源打进 MaaFwApp](INTEGRATION.md)
-
-## 从源码构建
-
-需要 JDK 17、Android SDK、Python 3。构建用 git 计算版本号：独立 checkout 跟随本仓库，作为 submodule 时跟随最外层主仓库。请在 clone 下来的仓库里执行：
+构建命令示例：
 
 ```bash
-git clone https://github.com/Aliothmoon/MaaFwApp.git
-cd MaaFwApp
-python scripts/setup_maa_framework.py
-./gradlew :app:installDebug          # Windows 用 .\gradlew.bat
+gradle :app:assembleDebug \
+  -Pandroid.aapt2FromMavenOverride=/root/toolchains/aapt2-shim37/aapt2
 ```
 
-未配置 `pi.profile` 时构建不会失败，只是包里没有资源。Release 签名读 `KEYSTORE_PATH` 等环境变量或 `local.properties`；缺了就打出未签名包。
+`local.properties` 中需要配置 `sdk.dir`、`pi.profile` 和 `build.debugAbi=arm64-v8a`。
 
-## 相关项目
+## 当前验证
 
-- [MaaFramework](https://github.com/MaaXYZ/MaaFramework) — 基于图像识别的自动化框架
+- `:app:verifyPiAssets` 通过，内置 4 个星铁启动任务。
+- 编辑器相关单元测试通过：
+  - `UserTaskPipelineTest`：2 个
+  - `UserTaskStoreTest`：1 个
+- 0.1.1 已在真机验证：
+  - Shizuku 已授权，特权服务就绪；
+  - 云星铁在虚拟屏中启动并显示实时预览；
+  - 截图对话框可框选“开始游戏”并保存模板；
+  - 任务出现“识别并点击 模板”步骤；
+  - 运行任务后画面从云星铁启动页变成星铁加载画面。
+- 0.1.2 增加了 `PiInstaller.ensureInstalled()`。
+- 0.1.3 增加了用户任务自动收尾清理和“星铁启动（4个任务）”预设配置。
+- 0.1.3 已覆盖安装；更新后 Shizuku 授权被清除，当前需要在 Shizuku 里重新授权 StarRailAxis。
 
-## 开源许可
+## 已知限制
 
-本项目基于 [GNU Affero General Public License v3.0](LICENSE) 开源。
-
-## 致谢
-
-MaaFwApp 使用了 [MaaFramework](https://github.com/MaaXYZ/MaaFramework)、[Shizuku](https://github.com/RikkaApps/Shizuku) 等开源项目。
+- 0.1.3 已安装，但 Shizuku 重新授权、任务收尾清理和预设刚刚配置尚未复测。
+- “自动任务”页内置启动任务需要先在“选择配置”里创建运行配置；0.1.3 已提供预设模板。
+- 应用图标仍为 MaaFwApp 默认图标。
+- 版本名仍沿用 MaaFwApp 的 git 版本。

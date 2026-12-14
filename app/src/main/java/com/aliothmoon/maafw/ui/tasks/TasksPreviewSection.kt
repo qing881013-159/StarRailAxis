@@ -311,7 +311,7 @@ internal fun FullscreenPreview(
  *
  * 不走手势识别器：它们只跟一根手指，且要等 touch slop 才认，这里要的是每次位移原样透出去
  */
-private fun Modifier.previewTouchInput(
+internal fun Modifier.previewTouchInput(
     resolution: DisplayResolution,
     onTouch: (x: Int, y: Int, action: PreviewTouchAction, contact: Int) -> Unit,
 ): Modifier = pointerInput(resolution) {

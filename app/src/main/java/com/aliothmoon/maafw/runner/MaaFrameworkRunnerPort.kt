@@ -449,7 +449,9 @@ class MaaFrameworkRunnerPort(
         bindRunnerCallback(service, ExecutionCallback(executionId, plan.taskLabelMap()))
 
         val payload = RunPlanPayload(
-            resourcePaths = plan.resourceBundlePaths().map { File(piRoot, it).absolutePath },
+            resourcePaths = plan.resourceBundlePaths().map { path ->
+                File(path).takeIf { it.isAbsolute }?.absolutePath ?: File(piRoot, path).absolutePath
+            },
             screenWidth = width,
             screenHeight = height,
             displayMode = mode.displayMode,

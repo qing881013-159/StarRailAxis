@@ -1,0 +1,4 @@
+assets: /root/workspace/star-rail-axis/pi
+app:
+  id: starrailaxis
+  label: StarRailAxis

@@ -11,21 +11,6 @@ plugins {
 android {
     namespace = "com.aliothmoon.maafw"
 
-    defaultConfig {
-        externalNativeBuild {
-            cmake {
-                arguments += "-DANDROID_STL=c++_shared"
-            }
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/native/CMakeLists.txt")
-            version = "3.22.1"
-        }
-    }
-
     buildFeatures {
         buildConfig = true
         aidl = true
