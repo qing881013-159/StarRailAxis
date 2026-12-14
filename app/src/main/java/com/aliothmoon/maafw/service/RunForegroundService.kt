@@ -81,6 +81,9 @@ class RunForegroundService : Service() {
     /** startForeground 被系统拒绝后本实例已 stopSelf，排队中的 start 不再重试 */
     private var foregroundDenied = false
 
+    /** 运行期 CPU 锁：前台服务只保进程，息屏后还要它防止 CPU 深睡 */
+    private val runWakeLock by lazy { RunWakeLock(this) }
+
     /** 超级岛：断网闸门是否已拿到；拿到之前按标准通知栏发 */
     private val islandReady = MutableStateFlow(false)
     private var islandGateJob: Job? = null
@@ -100,6 +103,7 @@ class RunForegroundService : Service() {
             stopNow()
             return
         }
+        runWakeLock.acquire()
         observe()
     }
 
@@ -113,6 +117,7 @@ class RunForegroundService : Service() {
         if (!snapshot.phase.isBusy) {
             stopNow()
         } else {
+            runWakeLock.acquire()
             observe()
         }
         return START_NOT_STICKY
@@ -120,6 +125,7 @@ class RunForegroundService : Service() {
 
     override fun onDestroy() {
         observeJob = null
+        runWakeLock.release()
         releaseIslandGate()
         serviceScope.cancel()
         super.onDestroy()
@@ -212,6 +218,7 @@ class RunForegroundService : Service() {
         FOCUS_NOTIFICATION_ID_BASE + (focusNotificationSeq++ % FOCUS_NOTIFICATION_ID_SLOTS)
 
     private fun stopNow() {
+        runWakeLock.release()
         stopForeground(STOP_FOREGROUND_REMOVE)
         releaseIslandGate()
         stopSelf()

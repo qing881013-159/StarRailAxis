@@ -271,6 +271,12 @@ internal fun TasksQuickOptionsPanel(
                                 onCheckedChange = { onIntent(SessionIntent.SetCloseAppAfterTask(it)) },
                             )
                         }
+                        SettingToggleRow(
+                            icon = Icons.Outlined.PowerSettingsNew,
+                            label = stringResource(R.string.quick_setting_run_screen_off),
+                            checked = state.runScreenOff,
+                            onCheckedChange = { onIntent(SessionIntent.SetRunScreenOff(it)) },
+                        )
                     }
                     SettingSearchTarget(SettingAnchors.TOUCH_PREVIEW) {
                         SettingToggleRow(

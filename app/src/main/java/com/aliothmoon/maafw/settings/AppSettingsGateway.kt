@@ -30,6 +30,10 @@ interface AppSettingsGateway {
     val closeAppAfterTask: StateFlow<Boolean>
     suspend fun setCloseAppAfterTask(enabled: Boolean)
 
+    /** 普通任务开始后关闭物理屏；只在后台模式/用户显式开启时使用 */
+    val runScreenOff: StateFlow<Boolean>
+    suspend fun setRunScreenOff(enabled: Boolean)
+
     val touchPreviewEnabled: StateFlow<Boolean>
     suspend fun setTouchPreviewEnabled(enabled: Boolean)
 

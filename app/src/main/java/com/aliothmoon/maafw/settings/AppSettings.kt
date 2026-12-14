@@ -54,6 +54,10 @@ data class AppSettings(
     @PrefKey(default = "false")
     val closeAppAfterTask: String = "false",
 
+    /** 普通自动任务/用户任务开始时关闭物理屏；依赖后台模式与独立显示组虚拟屏 */
+    @PrefKey(default = "false")
+    val runScreenOff: String = "false",
+
     /** 预览上是否画出注入的触点；默认开，关掉即不再向特权进程注册触点回调 */
     @PrefKey(default = "true")
     val touchPreviewEnabled: String = "true",

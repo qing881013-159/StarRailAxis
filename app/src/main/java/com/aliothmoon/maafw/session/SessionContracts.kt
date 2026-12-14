@@ -72,6 +72,8 @@ data class SessionUiState(
     val screenSaverEnabled: Boolean = false,
     /** 全局的跑完关目标应用；与 ScheduleStrategy 上的同名选项并存，本项优先 */
     val closeAppAfterTask: Boolean = false,
+    /** 普通任务开始后关闭物理屏；后台模式/虚拟屏有效 */
+    val runScreenOff: Boolean = false,
     val touchPreviewEnabled: Boolean = true,
     val resolutionPreset: ResolutionPreset = ResolutionPresets.default,
     /**
@@ -270,6 +272,9 @@ sealed interface SessionIntent {
 
     /** 全局的跑完关目标应用；开着时压过每条定时规则自己的同名选项 */
     data class SetCloseAppAfterTask(val enabled: Boolean) : SessionIntent
+
+    /** 普通任务开始后关闭物理屏；仅后台模式 */
+    data class SetRunScreenOff(val enabled: Boolean) : SessionIntent
 
     /** 预览上是否画注入的触点 */
     data class SetTouchPreviewEnabled(val enabled: Boolean) : SessionIntent

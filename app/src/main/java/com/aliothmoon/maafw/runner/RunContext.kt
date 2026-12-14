@@ -100,6 +100,8 @@ class RunContext(
     /** 本轮运行日志；单测可传 [DiscardingRunJournal] */
     val journal: RunJournal,
     val executionId: String = UUID.randomUUID().toString(),
+    /** 普通任务显式要求熄屏（不套用「开始时设备没在用」的定时保守判定） */
+    val forceScreenOff: Boolean = false,
 ) {
     /**
      * 本轮被时长上限停下；结局与手动停同为 [ExecutionResult.Cancelled]，收尾靠它把两者分开
