@@ -9,15 +9,18 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -510,6 +513,204 @@ private fun CropDialog(
     var dragStart by remember { mutableStateOf<Offset?>(null) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
 
+    fun resetCrop() {
+        selection = null
+        dragMode = CropDragMode.NONE
+        dragBase = null
+        dragStart = null
+    }
+
+    fun save() {
+        val source = bitmap ?: return
+        val chosen = selection ?: return
+        val left = (chosen.left * source.width).toInt().coerceIn(0, source.width - 1)
+        val top = (chosen.top * source.height).toInt().coerceIn(0, source.height - 1)
+        val right = (chosen.right * source.width).toInt().coerceIn(left + 1, source.width)
+        val bottom = (chosen.bottom * source.height).toInt().coerceIn(top + 1, source.height)
+        val cropped = Bitmap.createBitmap(source, left, top, right - left, bottom - top)
+        val out = ByteArrayOutputStream()
+        cropped.compress(Bitmap.CompressFormat.PNG, 100, out)
+        onConfirm(name.ifBlank { "模板" }, out.toByteArray())
+    }
+
+    @Composable
+    fun CropHeader() {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "截图裁剪",
+                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (selection != null) {
+                    TextButton(onClick = { resetCrop() }) { Text("重选") }
+                }
+            }
+            Text("拖拽选区；拖动选区内部移动，拖动四角调整大小。")
+        }
+    }
+
+    @Composable
+    fun CropImage(source: Bitmap, modifier: Modifier) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .aspectRatio(
+                        source.width.toFloat() / source.height,
+                        matchHeightConstraintsFirst = true,
+                    )
+                    .onSizeChanged { boxSize = it }
+                    .pointerInput(source, boxSize) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                if (boxSize.width <= 0 || boxSize.height <= 0) return@detectDragGestures
+                                val n = normalized(offset, boxSize)
+                                val current = selection
+                                val handle = current?.let { handleAt(it, n) }
+                                when {
+                                    handle != null -> {
+                                        dragMode = handle
+                                        dragBase = current
+                                        dragStart = n
+                                    }
+                                    current != null &&
+                                        n.x >= current.left && n.x <= current.right &&
+                                        n.y >= current.top && n.y <= current.bottom -> {
+                                        dragMode = CropDragMode.MOVE
+                                        dragBase = current
+                                        dragStart = n
+                                    }
+                                    else -> {
+                                        dragMode = CropDragMode.NEW
+                                        dragBase = null
+                                        dragStart = n
+                                        selection = Rect(n.x, n.y, n.x, n.y)
+                                    }
+                                }
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val n = normalized(change.position, boxSize)
+                                when (dragMode) {
+                                    CropDragMode.NEW -> {
+                                        val s = dragStart ?: return@detectDragGestures
+                                        selection = Rect(
+                                            minOf(s.x, n.x),
+                                            minOf(s.y, n.y),
+                                            maxOf(s.x, n.x),
+                                            maxOf(s.y, n.y),
+                                        )
+                                    }
+                                    CropDragMode.MOVE -> {
+                                        val base = dragBase ?: return@detectDragGestures
+                                        val s = dragStart ?: return@detectDragGestures
+                                        val w = base.width
+                                        val h = base.height
+                                        val left = (base.left + (n.x - s.x)).coerceIn(0f, 1f - w)
+                                        val top = (base.top + (n.y - s.y)).coerceIn(0f, 1f - h)
+                                        selection = Rect(left, top, left + w, top + h)
+                                    }
+                                    CropDragMode.RESIZE_TL,
+                                    CropDragMode.RESIZE_TR,
+                                    CropDragMode.RESIZE_BL,
+                                    CropDragMode.RESIZE_BR -> {
+                                        val base = dragBase ?: return@detectDragGestures
+                                        var l = base.left
+                                        var t = base.top
+                                        var r = base.right
+                                        var b = base.bottom
+                                        when (dragMode) {
+                                            CropDragMode.RESIZE_TL -> { l = n.x; t = n.y }
+                                            CropDragMode.RESIZE_TR -> { r = n.x; t = n.y }
+                                            CropDragMode.RESIZE_BL -> { l = n.x; b = n.y }
+                                            CropDragMode.RESIZE_BR -> { r = n.x; b = n.y }
+                                            else -> Unit
+                                        }
+                                        selection = Rect(
+                                            minOf(l, r),
+                                            minOf(t, b),
+                                            maxOf(l, r),
+                                            maxOf(t, b),
+                                        )
+                                    }
+                                    CropDragMode.NONE -> Unit
+                                }
+                            },
+                            onDragEnd = {
+                                dragMode = CropDragMode.NONE
+                                dragBase = null
+                                dragStart = null
+                                val s = selection
+                                if (s == null || s.width < 0.01f || s.height < 0.01f) {
+                                    selection = null
+                                }
+                            },
+                            onDragCancel = {
+                                dragMode = CropDragMode.NONE
+                                dragBase = null
+                                dragStart = null
+                            },
+                        )
+                    },
+            ) {
+                Image(
+                    bitmap = source.asImageBitmap(),
+                    contentDescription = "截图",
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                val chosen = selection
+                if (chosen != null) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val left = chosen.left * size.width
+                        val top = chosen.top * size.height
+                        val w = chosen.width * size.width
+                        val h = chosen.height * size.height
+                        drawRect(
+                            color = Color.Cyan.copy(alpha = 0.18f),
+                            topLeft = Offset(left, top),
+                            size = Size(w, h),
+                        )
+                        drawRect(
+                            color = Color.Cyan,
+                            topLeft = Offset(left, top),
+                            size = Size(w, h),
+                            style = Stroke(width = 2f),
+                        )
+                        listOf(
+                            Offset(left, top),
+                            Offset(left + w, top),
+                            Offset(left, top + h),
+                            Offset(left + w, top + h),
+                        ).forEach { center ->
+                            drawCircle(Color.Cyan, radius = 10f, center = center)
+                            drawCircle(Color.White, radius = 5f, center = center)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun CropName() {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("模板名称") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    @Composable
+    fun CropButtons() {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onDismiss) { Text("取消") }
+            Button(enabled = selection != null, onClick = { save() }) { Text("保存模板") }
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -521,199 +722,37 @@ private fun CropDialog(
             modifier = Modifier.fillMaxSize(),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
         ) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "截图裁剪",
-                        style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (selection != null) {
-                        TextButton(
-                            onClick = {
-                                selection = null
-                                dragMode = CropDragMode.NONE
-                                dragBase = null
-                                dragStart = null
-                            },
-                        ) { Text("重新框选") }
-                    }
-                }
-                Text("拖拽选区；拖动选区内部移动，拖动四角调整大小。")
+            BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                val landscape = maxWidth > maxHeight
                 if (bitmap == null) {
-                    Text("无法读取截图")
-                    TextButton(onClick = onDismiss) { Text("关闭") }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Text("无法读取截图")
+                        TextButton(onClick = onDismiss) { Text("关闭") }
+                    }
+                } else if (landscape) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .aspectRatio(
-                                    bitmap.width.toFloat() / bitmap.height,
-                                    matchHeightConstraintsFirst = true,
-                                )
-                                .onSizeChanged { boxSize = it }
-                                .pointerInput(bitmap, boxSize) {
-                                    detectDragGestures(
-                                        onDragStart = { offset ->
-                                            if (boxSize.width <= 0 || boxSize.height <= 0) return@detectDragGestures
-                                            val n = normalized(offset, boxSize)
-                                            val current = selection
-                                            val handle = current?.let { handleAt(it, n) }
-                                            when {
-                                                handle != null -> {
-                                                    dragMode = handle
-                                                    dragBase = current
-                                                    dragStart = n
-                                                }
-                                                current != null &&
-                                                    n.x >= current.left && n.x <= current.right &&
-                                                    n.y >= current.top && n.y <= current.bottom -> {
-                                                    dragMode = CropDragMode.MOVE
-                                                    dragBase = current
-                                                    dragStart = n
-                                                }
-                                                else -> {
-                                                    dragMode = CropDragMode.NEW
-                                                    dragBase = null
-                                                    dragStart = n
-                                                    selection = Rect(n.x, n.y, n.x, n.y)
-                                                }
-                                            }
-                                        },
-                                        onDrag = { change, _ ->
-                                            change.consume()
-                                            val n = normalized(change.position, boxSize)
-                                            when (dragMode) {
-                                                CropDragMode.NEW -> {
-                                                    val s = dragStart ?: return@detectDragGestures
-                                                    selection = Rect(
-                                                        minOf(s.x, n.x),
-                                                        minOf(s.y, n.y),
-                                                        maxOf(s.x, n.x),
-                                                        maxOf(s.y, n.y),
-                                                    )
-                                                }
-                                                CropDragMode.MOVE -> {
-                                                    val base = dragBase ?: return@detectDragGestures
-                                                    val s = dragStart ?: return@detectDragGestures
-                                                    val w = base.width
-                                                    val h = base.height
-                                                    val left = (base.left + (n.x - s.x)).coerceIn(0f, 1f - w)
-                                                    val top = (base.top + (n.y - s.y)).coerceIn(0f, 1f - h)
-                                                    selection = Rect(left, top, left + w, top + h)
-                                                }
-                                                CropDragMode.RESIZE_TL,
-                                                CropDragMode.RESIZE_TR,
-                                                CropDragMode.RESIZE_BL,
-                                                CropDragMode.RESIZE_BR -> {
-                                                    val base = dragBase ?: return@detectDragGestures
-                                                    var l = base.left
-                                                    var t = base.top
-                                                    var r = base.right
-                                                    var b = base.bottom
-                                                    when (dragMode) {
-                                                        CropDragMode.RESIZE_TL -> { l = n.x; t = n.y }
-                                                        CropDragMode.RESIZE_TR -> { r = n.x; t = n.y }
-                                                        CropDragMode.RESIZE_BL -> { l = n.x; b = n.y }
-                                                        CropDragMode.RESIZE_BR -> { r = n.x; b = n.y }
-                                                        else -> Unit
-                                                    }
-                                                    selection = Rect(
-                                                        minOf(l, r),
-                                                        minOf(t, b),
-                                                        maxOf(l, r),
-                                                        maxOf(t, b),
-                                                    )
-                                                }
-                                                CropDragMode.NONE -> Unit
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            dragMode = CropDragMode.NONE
-                                            dragBase = null
-                                            dragStart = null
-                                            val s = selection
-                                            if (s == null || s.width < 0.01f || s.height < 0.01f) {
-                                                selection = null
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            dragMode = CropDragMode.NONE
-                                            dragBase = null
-                                            dragStart = null
-                                        },
-                                    )
-                                },
-                        ) {
-                            Image(
-                                bitmap = bitmap.asImageBitmap(),
-                                contentDescription = "截图",
-                                contentScale = ContentScale.FillBounds,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            val chosen = selection
-                            if (chosen != null) {
-                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                    val left = chosen.left * size.width
-                                    val top = chosen.top * size.height
-                                    val w = chosen.width * size.width
-                                    val h = chosen.height * size.height
-                                    drawRect(
-                                        color = Color.Cyan.copy(alpha = 0.18f),
-                                        topLeft = Offset(left, top),
-                                        size = Size(w, h),
-                                    )
-                                    drawRect(
-                                        color = Color.Cyan,
-                                        topLeft = Offset(left, top),
-                                        size = Size(w, h),
-                                        style = Stroke(width = 2f),
-                                    )
-                                    listOf(
-                                        Offset(left, top),
-                                        Offset(left + w, top),
-                                        Offset(left, top + h),
-                                        Offset(left + w, top + h),
-                                    ).forEach { center ->
-                                        drawCircle(Color.Cyan, radius = 10f, center = center)
-                                        drawCircle(Color.White, radius = 5f, center = center)
-                                    }
-                                }
-                            }
+                        CropImage(bitmap, Modifier.weight(1f).fillMaxHeight())
+                        Column(modifier = Modifier.width(240.dp).fillMaxHeight()) {
+                            CropHeader()
+                            Spacer(Modifier.height(8.dp))
+                            CropName()
+                            Spacer(Modifier.weight(1f))
+                            CropButtons()
                         }
                     }
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("模板名称") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onDismiss) { Text("取消") }
-                        Button(
-                            enabled = selection != null,
-                            onClick = {
-                                val chosen = selection
-                                if (chosen != null) {
-                                    val left = (chosen.left * bitmap.width).toInt().coerceIn(0, bitmap.width - 1)
-                                    val top = (chosen.top * bitmap.height).toInt().coerceIn(0, bitmap.height - 1)
-                                    val right = (chosen.right * bitmap.width).toInt().coerceIn(left + 1, bitmap.width)
-                                    val bottom = (chosen.bottom * bitmap.height).toInt().coerceIn(top + 1, bitmap.height)
-                                    val cropped = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
-                                    val out = ByteArrayOutputStream()
-                                    cropped.compress(Bitmap.CompressFormat.PNG, 100, out)
-                                    onConfirm(name.ifBlank { "模板" }, out.toByteArray())
-                                }
-                            },
-                        ) { Text("保存模板") }
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        CropHeader()
+                        CropImage(
+                            bitmap,
+                            Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp),
+                        )
+                        CropName()
+                        Spacer(Modifier.height(8.dp))
+                        CropButtons()
                     }
                 }
             }
