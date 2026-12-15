@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,19 +25,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DragHandle
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Swipe
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +56,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -56,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
@@ -118,9 +127,13 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
     var showCrop by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var recordingSwipe by remember { mutableStateOf(false) }
+    var confirmDeleteTask by remember { mutableStateOf(false) }
     var swipeContact by remember { mutableStateOf(-1) }
     var swipeStartNorm by remember { mutableStateOf<Offset?>(null) }
     var swipeStartAt by remember { mutableStateOf(0L) }
+    var draggingStepId by remember { mutableStateOf<String?>(null) }
+    var dragDistancePx by remember { mutableStateOf(0f) }
+    var stepCardHeightPx by remember { mutableStateOf(1f) }
 
     val runnerState by runnerPort.state.collectAsStateWithLifecycle()
     val runMode by settings.runMode.collectAsStateWithLifecycle()
@@ -184,13 +197,8 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
             val start = swipeStartNorm
             val duration = (SystemClock.elapsedRealtime() - swipeStartAt).coerceIn(80L, 2000L)
             if (start != null) {
-                val distance = hypot(
-                    (nx - start.x) * resolution.width,
-                    (ny - start.y) * resolution.height,
-                )
-                if (distance >= resolution.width * 0.02f) {
-                    addSwipeStep(start, Offset(nx, ny), duration)
-                }
+                val distance = hypot((nx - start.x) * resolution.width, (ny - start.y) * resolution.height)
+                if (distance >= resolution.width * 0.02f) addSwipeStep(start, Offset(nx, ny), duration)
             }
             recordingSwipe = false
             swipeContact = -1
@@ -228,6 +236,16 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
         selectedTaskId = task.id
     }
 
+    fun deleteSelectedTask() {
+        val task = selected ?: return
+        val newData = data.copy(tasks = data.tasks.filterNot { it.id == task.id })
+        data = newData
+        store.save(newData)
+        selectedTaskId = newData.tasks.firstOrNull()?.id
+        confirmDeleteTask = false
+        message = "已删除任务：${task.name}"
+    }
+
     fun addWait() {
         updateTask { it.copy(steps = it.steps + UserStep(type = UserStepType.WAIT, waitMs = 1000L)) }
     }
@@ -236,89 +254,66 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
         updateTask { it.copy(steps = it.steps.filterNot { step -> step.id == stepId }) }
     }
 
+    fun moveStep(stepId: String, delta: Int) {
+        val current = selected ?: return
+        val from = current.steps.indexOfFirst { it.id == stepId }
+        val to = (from + delta).coerceIn(0, current.steps.lastIndex)
+        if (from < 0 || to == from) return
+        val reordered = current.steps.toMutableList().apply { add(to, removeAt(from)) }
+        updateTask { it.copy(steps = reordered) }
+    }
+
     fun startEditSession() {
         val packageName = selected?.packageName?.takeIf { it.isNotBlank() } ?: targetGame.packageName
         scope.launch {
             val installed = runCatching { withContext(Dispatchers.IO) { installer.ensureInstalled() } }.getOrNull()
-            if (installed == null) {
-                message = "星铁资源尚未安装"
-                return@launch
-            }
-            if (settings.runMode.value != RunMode.BACKGROUND) {
-                runCatching { settings.setRunMode(RunMode.BACKGROUND) }
-            }
+            if (installed == null) { message = "星铁资源尚未安装"; return@launch }
+            if (settings.runMode.value != RunMode.BACKGROUND) runCatching { settings.setRunMode(RunMode.BACKGROUND) }
             val session = UserTask(
-                id = "editor-${UUID.randomUUID()}",
-                name = "编辑会话",
-                packageName = packageName,
+                id = "editor-${UUID.randomUUID()}", name = "编辑会话", packageName = packageName,
                 steps = listOf(UserStep(type = UserStepType.WAIT, waitMs = EDIT_SESSION_MS)),
             )
             val resource = runCatching { store.materializeResource(session, store.load(), resolution) }.getOrNull()
-            if (resource == null) {
-                message = "无法生成编辑资源"
-                return@launch
-            }
+            if (resource == null) { message = "无法生成编辑资源"; return@launch }
             val result = runnerPort.start(UserTaskRunPlan.runPlan(resource, "编辑会话"), UUID.randomUUID().toString())
             message = if (result is RunnerCommandResult.Accepted) "虚拟屏启动请求已发送" else "启动失败"
         }
     }
 
     fun stopRun() {
-        scope.launch {
-            userTaskRunner.stopCurrent()
-            message = "已请求停止"
-        }
+        scope.launch { userTaskRunner.stopCurrent(); message = "已请求停止" }
     }
 
     fun capture() {
         val dir = File(AppPaths.ROOT, "editor").apply { mkdirs() }
         val file = File(dir, "shot_${System.currentTimeMillis()}.png")
         scope.launch {
-            val saved = try {
-                servicePort.callWithTimeout(8.seconds) { it.saveDisplayFrame(file.absolutePath) } == true
-            } catch (_: Throwable) {
-                false
-            }
-            if (saved) {
-                screenshot = file
-                showCrop = true
-            } else {
-                message = "截图失败，请确认虚拟屏正在运行"
-            }
+            val saved = try { servicePort.callWithTimeout(8.seconds) { it.saveDisplayFrame(file.absolutePath) } == true }
+            catch (_: Throwable) { false }
+            if (saved) { screenshot = file; showCrop = true }
+            else message = "截图失败，请确认虚拟屏正在运行"
         }
     }
 
     fun runTask(task: UserTask) {
         scope.launch {
             val installed = runCatching { withContext(Dispatchers.IO) { installer.ensureInstalled() } }.getOrNull()
-            if (installed == null) {
-                message = "星铁资源尚未安装"
-                return@launch
-            }
+            if (installed == null) { message = "星铁资源尚未安装"; return@launch }
             val currentData = store.load()
             val resource = runCatching { store.materializeResource(task, currentData, resolution) }.getOrNull()
-            if (resource == null) {
-                message = "任务资源生成失败"
-                return@launch
-            }
+            if (resource == null) { message = "任务资源生成失败"; return@launch }
             userTaskRunner.start(UserTaskRunPlan.runPlan(resource, task.name), UUID.randomUUID().toString())
             message = "任务已提交"
         }
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
     ) {
         Text("任务编辑", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
         Text("在虚拟屏中打开游戏，全屏预览后截图选区生成模板，再编排识别点击、等待和滑动步骤。")
         Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { startEditSession() }, enabled = !busy) { Text("启动虚拟屏") }
             OutlinedButton(onClick = { stopRun() }, enabled = busy) { Text("停止") }
             OutlinedButton(onClick = { capture() }, enabled = busy && selected != null) { Text("截图选区") }
@@ -330,95 +325,96 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
         if (busy) {
             Spacer(Modifier.height(8.dp))
             Card(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(resolution.width.toFloat() / resolution.height),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (fullscreen) {
-                        Text("虚拟屏已全屏显示")
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .previewTouchInput(resolution, touchInput),
-                        ) {
-                            previewContent()
-                        }
-                    }
+                Box(modifier = Modifier.fillMaxWidth().aspectRatio(resolution.width.toFloat() / resolution.height), contentAlignment = Alignment.Center) {
+                    if (fullscreen) Text("虚拟屏已全屏显示") else Box(modifier = Modifier.fillMaxSize().previewTouchInput(resolution, touchInput)) { previewContent() }
                 }
             }
-            if (runMode != RunMode.BACKGROUND) {
-                Text("虚拟屏需要后台模式", color = Color(0xFFD32F2F), modifier = Modifier.padding(top = 4.dp))
-            }
+            if (runMode != RunMode.BACKGROUND) Text("虚拟屏需要后台模式", color = Color(0xFFD32F2F), modifier = Modifier.padding(top = 4.dp))
         }
 
         Spacer(Modifier.height(12.dp))
         HorizontalDivider()
         Spacer(Modifier.height(8.dp))
+        Text("我的任务", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+        Text("点击书签切换配置，长按步骤卡片并上下拖动可调整顺序。", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             data.tasks.forEach { task ->
-                FilterChip(
-                    selected = task.id == selectedTaskId,
-                    onClick = { selectedTaskId = task.id },
-                    label = { Text(task.name) },
-                )
+                FilterChip(selected = task.id == selectedTaskId, onClick = { selectedTaskId = task.id }, label = { Text(task.name) })
             }
-            OutlinedButton(onClick = { newTask() }) { Text("新建任务") }
+            OutlinedButton(onClick = { newTask() }) { Text("＋ 新建") }
         }
 
         if (selected == null) {
             Text("先新建一个任务。", modifier = Modifier.padding(top = 12.dp))
         } else {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             OutlinedTextField(
-                value = selected.name,
-                onValueChange = { value -> updateTask { it.copy(name = value) } },
-                label = { Text("任务名") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                value = selected.name, onValueChange = { value -> updateTask { it.copy(name = value) } },
+                label = { Text("任务名") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { confirmDeleteTask = true }, enabled = !busy) {
+                    Icon(Icons.Outlined.Delete, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("删除此任务")
+                }
+            }
             Text("目标游戏", style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GameTarget.entries.forEach { target ->
-                    FilterChip(
-                        selected = selected.packageName == target.packageName,
-                        onClick = { updateTask { it.copy(packageName = target.packageName) } },
-                        label = { Text(target.label) },
-                    )
+                    FilterChip(selected = selected.packageName == target.packageName, onClick = { updateTask { it.copy(packageName = target.packageName) } }, label = { Text(target.label) })
                 }
             }
             if (GameTarget.fromPackage(selected.packageName) == null) {
-                Text(
-                    "当前自定义任务包：${selected.packageName}",
-                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFD32F2F),
-                )
+                Text("当前自定义任务包：${selected.packageName}", style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = Color(0xFFD32F2F))
             }
             Spacer(Modifier.height(8.dp))
-            Text("步骤", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+            Text("步骤（${selected.steps.size}）", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
             selected.steps.forEachIndexed { index, step ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${index + 1}. ${stepLabel(step, data.templates)}", modifier = Modifier.weight(1f))
-                    TextButton(onClick = { removeStep(step.id) }) { Text("删除") }
-                }
+                val stepModifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    .onSizeChanged { stepCardHeightPx = it.height.toFloat().coerceAtLeast(1f) }
+                StepCard(
+                    index = index,
+                    step = step,
+                    templates = data.templates,
+                    dragging = draggingStepId == step.id,
+                    modifier = stepModifier,
+                    onDelete = { removeStep(step.id) },
+                    onDragStart = {
+                        draggingStepId = step.id
+                        dragDistancePx = 0f
+                    },
+                    onDragEnd = {
+                        draggingStepId = null
+                        dragDistancePx = 0f
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        dragDistancePx += dragAmount.y
+                        val threshold = stepCardHeightPx.coerceAtLeast(1f)
+                        while (dragDistancePx >= threshold) {
+                            moveStep(step.id, 1)
+                            dragDistancePx -= threshold
+                        }
+                        while (dragDistancePx <= -threshold) {
+                            moveStep(step.id, -1)
+                            dragDistancePx += threshold
+                        }
+                    },
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { addWait() }) { Text("添加等待") }
-                OutlinedButton(
-                    onClick = { recordingSwipe = true; fullscreen = true },
-                    enabled = busy,
-                ) { Text("录制滑动") }
+                OutlinedButton(onClick = { recordingSwipe = true; fullscreen = true }, enabled = busy) { Text("录制滑动") }
                 OutlinedButton(onClick = { capture() }, enabled = busy) { Text("截图并添加点击") }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { store.save(data) ; message = "已保存" }) { Text("保存") }
+                Button(onClick = { store.save(data); message = "已保存" }) { Text("保存") }
                 Button(onClick = { runTask(selected) }, enabled = !busy) { Text("运行任务") }
             }
         }
@@ -429,44 +425,31 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    if (confirmDeleteTask && selected != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteTask = false },
+            title = { Text("删除自定义任务？") },
+            text = { Text("确定删除“${selected.name}”及其步骤吗？此操作无法撤销。") },
+            confirmButton = { TextButton(onClick = { deleteSelectedTask() }) { Text("删除") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteTask = false }) { Text("取消") } },
+        )
+    }
+
     if (fullscreen && busy) {
         Dialog(
             onDismissRequest = { fullscreen = false; recordingSwipe = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-                dismissOnBackPress = false,
-                dismissOnClickOutside = false,
-            ),
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnBackPress = false, dismissOnClickOutside = false),
         ) {
             FullscreenPreview(
                 resolution = resolution,
                 onExit = { fullscreen = false; recordingSwipe = false },
                 onTouch = touchInput,
                 actions = {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SmallFloatingActionButton(
-                            onClick = {
-                                recordingSwipe = !recordingSwipe
-                                swipeContact = -1
-                                swipeStartNorm = null
-                            },
-                        ) {
-                            Icon(
-                                imageVector = if (recordingSwipe) Icons.Outlined.Stop else Icons.Outlined.Swipe,
-                                contentDescription = if (recordingSwipe) "停止录制滑动" else "录制滑动",
-                            )
+                    Row(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        SmallFloatingActionButton(onClick = { recordingSwipe = !recordingSwipe; swipeContact = -1; swipeStartNorm = null }) {
+                            Icon(imageVector = if (recordingSwipe) Icons.Outlined.Stop else Icons.Outlined.Swipe, contentDescription = if (recordingSwipe) "停止录制滑动" else "录制滑动")
                         }
-                        SmallFloatingActionButton(onClick = { capture() }) {
-                            Icon(Icons.Outlined.PhotoCamera, contentDescription = "截图")
-                        }
+                        SmallFloatingActionButton(onClick = { capture() }) { Icon(Icons.Outlined.PhotoCamera, contentDescription = "截图") }
                     }
                 },
             ) { previewContent() }
@@ -484,14 +467,10 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
                 if (task != null) {
                     val newStep = UserStep(type = UserStepType.CLICK_TEMPLATE, templateId = template.id)
                     val updatedTask = task.copy(steps = task.steps + newStep)
-                    val newData = currentData.copy(
-                        tasks = currentData.tasks.map { if (it.id == task.id) updatedTask else it },
-                    )
+                    val newData = currentData.copy(tasks = currentData.tasks.map { if (it.id == task.id) updatedTask else it })
                     store.save(newData)
                     data = newData
-                } else {
-                    data = currentData
-                }
+                } else data = currentData
                 showCrop = false
                 message = "已保存模板，可在步骤中查看"
             },
@@ -499,11 +478,64 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun StepCard(
+    index: Int,
+    step: UserStep,
+    templates: List<UserTemplate>,
+    dragging: Boolean,
+    modifier: Modifier = Modifier,
+    onDelete: () -> Unit,
+    onDragStart: () -> Unit,
+    onDragEnd: () -> Unit,
+    onDrag: (androidx.compose.ui.input.pointer.PointerInputChange, Offset) -> Unit,
+) {
+    val (icon, accent, summary, detail) = when (step.type) {
+        UserStepType.WAIT -> Quad(Icons.Outlined.HourglassEmpty, Color(0xFF8E6BC8), "等待", "${step.waitMs} ms")
+        UserStepType.SWIPE -> Quad(
+            Icons.Outlined.Swipe, Color(0xFF168A83), "滑动",
+            "${(step.fromX * 100).toInt()}%, ${(step.fromY * 100).toInt()}% → ${(step.toX * 100).toInt()}%, ${(step.toY * 100).toInt()}% · ${step.durationMs} ms",
+        )
+        UserStepType.CLICK_TEMPLATE -> {
+            val template = templates.firstOrNull { it.id == step.templateId }
+            Quad(Icons.Outlined.TouchApp, Color(0xFF3977C4), "识别并点击", "${template?.name ?: "模板缺失"} · 阈值 ${(step.threshold * 100).toInt()}%")
+        }
+    }
+    Card(
+        modifier = modifier.clip(RoundedCornerShape(14.dp)).background(if (dragging) accent.copy(alpha = 0.12f) else Color.Transparent),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("${index + 1}. $summary", style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+                Text(detail, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(
+                Icons.Outlined.DragHandle,
+                contentDescription = "长按拖动排序",
+                tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .pointerInput(step.id) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { onDragStart() },
+                            onDragEnd = { onDragEnd() },
+                            onDragCancel = { onDragEnd() },
+                            onDrag = onDrag,
+                        )
+                    },
+            )
+            TextButton(onClick = onDelete) { Text("删除") }
+        }
+    }
+}
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
 private fun stepLabel(step: UserStep, templates: List<UserTemplate>): String = when (step.type) {
     UserStepType.WAIT -> "等待 ${step.waitMs} ms"
-    UserStepType.SWIPE ->
-        "录制滑动 ${(step.fromX * 100).toInt()}%,${(step.fromY * 100).toInt()}% → " +
-            "${(step.toX * 100).toInt()}%,${(step.toY * 100).toInt()}%（${step.durationMs}ms）"
+    UserStepType.SWIPE -> "录制滑动 ${(step.fromX * 100).toInt()}%,${(step.fromY * 100).toInt()}% → ${(step.toX * 100).toInt()}%,${(step.toY * 100).toInt()}%（${step.durationMs}ms）"
     UserStepType.CLICK_TEMPLATE -> {
         val template = templates.firstOrNull { it.id == step.templateId }
         "识别并点击 ${template?.name ?: "模板"}（阈值 ${step.threshold}）"
@@ -534,87 +566,45 @@ private fun CropDialog(
     fun CropHeader() {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "截图裁剪",
-                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
+                Text("截图裁剪", style = androidx.compose.material3.MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = { cropState.selectFullImage() }) { Text("全图") }
                 TextButton(onClick = { cropState.reset() }) { Text("重置") }
             }
-            Text(
-                "拖动裁剪框内部移动选区，拖动边角或边线缩放；拖动裁剪框外或双指移动图片，双指缩放。",
-                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text("拖动裁剪框内部移动选区，拖动边角或边线缩放；拖动裁剪框外或双指移动图片，双指缩放。", style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
     @Composable
     fun CropName() {
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = { Text("模板名称") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("模板名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     }
 
     @Composable
     fun CropButtons() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onDismiss) { Text("取消") }
-            Button(
-                enabled = cropState.cropRect.width > 0f && cropState.cropRect.height > 0f,
-                onClick = { save() },
-            ) { Text("保存模板") }
+            Button(enabled = cropState.cropRect.width > 0f && cropState.cropRect.height > 0f, onClick = { save() }) { Text("保存模板") }
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-        ) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp)) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                 val landscape = maxWidth > maxHeight
                 if (bitmap == null) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Text("无法读取截图")
-                        TextButton(onClick = onDismiss) { Text("关闭") }
-                    }
+                    Column(modifier = Modifier.fillMaxSize()) { Text("无法读取截图"); TextButton(onClick = onDismiss) { Text("关闭") } }
                 } else if (landscape) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
+                    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PhotoCropCanvas(bitmap, cropState, Modifier.weight(1f).fillMaxHeight())
                         Column(modifier = Modifier.width(240.dp).fillMaxHeight()) {
-                            CropHeader()
-                            Spacer(Modifier.height(8.dp))
-                            CropName()
-                            Spacer(Modifier.weight(1f))
-                            CropButtons()
+                            CropHeader(); Spacer(Modifier.height(8.dp)); CropName(); Spacer(Modifier.weight(1f)); CropButtons()
                         }
                     }
                 } else {
                     Column(modifier = Modifier.fillMaxSize()) {
                         CropHeader()
-                        PhotoCropCanvas(
-                            bitmap,
-                            cropState,
-                            Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp),
-                        )
-                        CropName()
-                        Spacer(Modifier.height(8.dp))
-                        CropButtons()
+                        PhotoCropCanvas(bitmap, cropState, Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp))
+                        CropName(); Spacer(Modifier.height(8.dp)); CropButtons()
                     }
                 }
             }
