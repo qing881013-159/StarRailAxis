@@ -33,6 +33,8 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -40,6 +42,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallFloatingActionButton
@@ -374,6 +377,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(8.dp))
             Text("步骤（${selected.steps.size}）", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+            Text("长按右侧把手拖动排序，也可用上下箭头调整。", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
             selected.steps.forEachIndexed { index, step ->
                 val stepModifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                     .onSizeChanged { stepCardHeightPx = it.height.toFloat().coerceAtLeast(1f) }
@@ -384,6 +388,9 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
                     dragging = draggingStepId == step.id,
                     modifier = stepModifier,
                     onDelete = { removeStep(step.id) },
+                    onMoveUp = { moveStep(step.id, -1) },
+                    onMoveDown = { moveStep(step.id, 1) },
+                    canMoveDown = index < selected.steps.lastIndex,
                     onDragStart = {
                         draggingStepId = step.id
                         dragDistancePx = 0f
@@ -486,6 +493,9 @@ private fun StepCard(
     dragging: Boolean,
     modifier: Modifier = Modifier,
     onDelete: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    canMoveDown: Boolean,
     onDragStart: () -> Unit,
     onDragEnd: () -> Unit,
     onDrag: (androidx.compose.ui.input.pointer.PointerInputChange, Offset) -> Unit,
@@ -511,21 +521,31 @@ private fun StepCard(
                 Text("${index + 1}. $summary", style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
                 Text(detail, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(
-                Icons.Outlined.DragHandle,
-                contentDescription = "长按拖动排序",
-                tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                    .pointerInput(step.id) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { onDragStart() },
-                            onDragEnd = { onDragEnd() },
-                            onDragCancel = { onDragEnd() },
-                            onDrag = onDrag,
-                        )
-                    },
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                IconButton(onClick = onMoveUp, enabled = index > 0, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "上移步骤")
+                }
+                Box(
+                    modifier = Modifier
+                        .size(width = 64.dp, height = 52.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = if (dragging) 0.3f else 0.12f))
+                        .pointerInput(step.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { onDragStart() },
+                                onDragEnd = { onDragEnd() },
+                                onDragCancel = { onDragEnd() },
+                                onDrag = onDrag,
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.DragHandle, contentDescription = "长按并拖动步骤", tint = accent, modifier = Modifier.size(30.dp))
+                }
+                IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "下移步骤")
+                }
+            }
             TextButton(onClick = onDelete) { Text("删除") }
         }
     }
