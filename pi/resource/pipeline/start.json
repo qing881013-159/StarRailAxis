@@ -1,42 +1,12 @@
 {
-  "StartApp_HSR": {
+  "StartGame": {
     "action": "StartApp",
     "package": "com.miHoYo.hkrpg",
-    "next": ["WaitHome_HSR"]
+    "next": ["WaitGameLoad"]
   },
-  "WaitHome_HSR": {
+  "WaitGameLoad": {
     "recognition": "DirectHit",
     "action": "DoNothing",
-    "post_delay": 5000
-  },
-  "StartApp_Cloud": {
-    "action": "StartApp",
-    "package": "com.miHoYo.cloudgames.hkrpg",
-    "next": ["WaitHome_Cloud"]
-  },
-  "WaitHome_Cloud": {
-    "recognition": "DirectHit",
-    "action": "DoNothing",
-    "post_delay": 5000
-  },
-  "StartApp_Bili": {
-    "action": "StartApp",
-    "package": "com.miHoYo.hkrpg.bilibili",
-    "next": ["WaitHome_Bili"]
-  },
-  "WaitHome_Bili": {
-    "recognition": "DirectHit",
-    "action": "DoNothing",
-    "post_delay": 5000
-  },
-  "StartApp_Global": {
-    "action": "StartApp",
-    "package": "com.HoYoverse.hkrpgoversea",
-    "next": ["WaitHome_Global"]
-  },
-  "WaitHome_Global": {
-    "recognition": "DirectHit",
-    "action": "DoNothing",
-    "post_delay": 5000
+    "post_delay": 10000
   }
 }

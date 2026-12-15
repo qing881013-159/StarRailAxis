@@ -3,7 +3,7 @@
   "name": "StarRailAxis",
   "label": "星穹自动化",
   "version": "0.2.2",
-  "description": "崩坏：星穹铁道 设备端点击自动化公测版。支持星铁/云星铁目标，自动任务用于启动游戏，任务编辑用于从虚拟屏截图生成模板并编排识别点击、等待和滑动步骤。",
+  "description": "崩坏：星穹铁道设备端自动化。基础流程提供客户端选择并启动游戏；后续可按需添加用户截图任务。",
   "github": "https://github.com/qing881013-159/StarRailAxis",
   "controller": [
     {
@@ -15,87 +15,71 @@
   "resource": [
     {
       "name": "星铁",
-      "path": [
-        "./resource"
-      ],
-      "controller": [
-        "ADB"
-      ]
+      "path": ["./resource"],
+      "controller": ["ADB"]
     }
+  ],
+  "group": [
+    {"name": "基础流程", "label": "基础流程"}
   ],
   "task": [
     {
-      "name": "启动官服",
-      "entry": "StartApp_HSR",
-      "label": "启动星铁（官服）",
-      "description": "启动 com.miHoYo.hkrpg 并等待主界面",
-      "controller": [
-        "ADB"
-      ],
-      "resource": [
-        "星铁"
-      ],
+      "name": "开始游戏",
+      "entry": "StartGame",
+      "label": "开始游戏",
+      "description": "选择游戏客户端并启动，等待加载后即可继续执行后续任务。",
+      "controller": ["ADB"],
+      "resource": ["星铁"],
+      "option": ["客户端类型"],
+      "group": ["基础流程"],
       "default_check": true
-    },
-    {
-      "name": "启动云官服",
-      "entry": "StartApp_Cloud",
-      "label": "启动星铁（云·官服）",
-      "description": "启动 com.miHoYo.cloudgames.hkrpg 并等待主界面",
-      "controller": [
-        "ADB"
-      ],
-      "resource": [
-        "星铁"
-      ]
-    },
-    {
-      "name": "启动B服",
-      "entry": "StartApp_Bili",
-      "label": "启动星铁（B服）",
-      "description": "启动 com.miHoYo.hkrpg.bilibili 并等待主界面",
-      "controller": [
-        "ADB"
-      ],
-      "resource": [
-        "星铁"
-      ]
-    },
-    {
-      "name": "启动国际服",
-      "entry": "StartApp_Global",
-      "label": "启动星铁（国际服）",
-      "description": "启动 com.HoYoverse.hkrpgoversea 并等待主界面",
-      "controller": [
-        "ADB"
-      ],
-      "resource": [
-        "星铁"
-      ]
     }
   ],
-  "preset": [
-    {
-      "name": "hsr_start_default",
-      "label": "星铁启动（4个任务）",
-      "description": "一次创建官服、云官服、B服、国际服四个启动任务，可按需勾选。",
-      "controller": [
-        "ADB"
-      ],
-      "task": [
+  "option": {
+    "客户端类型": {
+      "type": "select",
+      "label": "客户端类型",
+      "description": "选择设备上已安装的星铁客户端。",
+      "default_case": "官服",
+      "cases": [
         {
-          "name": "启动官服"
+          "name": "官服",
+          "label": "官服",
+          "pipeline_override": {
+            "StartGame": {"package": "com.miHoYo.hkrpg"}
+          }
         },
         {
-          "name": "启动云官服"
+          "name": "B服",
+          "label": "B服",
+          "pipeline_override": {
+            "StartGame": {"package": "com.miHoYo.hkrpg.bilibili"}
+          }
         },
         {
-          "name": "启动B服"
+          "name": "国际服",
+          "label": "国际服",
+          "pipeline_override": {
+            "StartGame": {"package": "com.HoYoverse.hkrpgoversea"}
+          }
         },
         {
-          "name": "启动国际服"
+          "name": "云·官服",
+          "label": "云·官服",
+          "pipeline_override": {
+            "StartGame": {"package": "com.miHoYo.cloudgames.hkrpg"}
+          }
         }
       ]
+    }
+  },
+  "preset": [
+    {
+      "name": "基础流程",
+      "label": "基础流程（选择客户端并开始游戏）",
+      "description": "添加默认的开始游戏任务；运行前可在任务选项中选择官服、B服、国际服或云·官服。",
+      "controller": ["ADB"],
+      "task": [{"name": "开始游戏"}]
     }
   ]
 }
