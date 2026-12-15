@@ -4,7 +4,7 @@
 
 - 语言与界面：Python + PySide6
 - 抓屏、模板匹配、点击与滑动：MaaFramework 6.0.0 的 Win32 控制器
-- 许可：AGPL-3.0（原 Android 工程 StarRailAxis / MaaFwApp 的延续）；第三方组件声明见仓库根目录 `THIRD_PARTY_NOTICES.md`。
+- 许可：AGPL-3.0（原 Android 工程 StarRailAxis / MaaFwApp 的延续）；第三方组件与游戏美术素材声明见仓库根目录 `THIRD_PARTY_NOTICES.md` 和 `README.md`。
 
 ## 功能和原版的对应关系
 
