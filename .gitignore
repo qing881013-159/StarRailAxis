@@ -53,3 +53,13 @@ versioncode.txt
 # Python 缓存
 __pycache__/
 *.py[cod]
+
+# 构建产物 APK 不入库（Shizuku 随包资源除外）
+*.apk
+!app/src/main/assets/shizuku.apk
+
+# 桌面端虚拟环境与工具缓存
+.venv/
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/

@@ -1,90 +1,131 @@
-# StarRailAxis 设备端自动化
+# StarRailAxis · 星穹自动化
 
-StarRailAxis 是基于 MaaFwApp / MaaFramework 的 Android 点击自动化应用，用于在手机本地通过虚拟屏运行「崩坏：星穹铁道」，用模板识别和点击编排任务。原排轴、伤害计算、机制模拟、Wiki 数据和相关 UI 已从工作区删除；旧计算归档、旧计算 APK、账号解析数据与 hsdsdb 伤害研究目录均已清理。
+基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 的《崩坏：星穹铁道》自动化项目，包含 **Android 设备端** 和 **Windows 桌面端**：
 
-## 主要功能
+- **Android 端**：通过虚拟屏在手机上运行星铁 / 云·星铁，用模板识别和点击编排任务。
+- **Windows 桌面端**：通过 MaaFramework 的 Win32 控制器抓取本机星铁 PC 客户端窗口，同样支持任务编辑、识别点击、等待与滑动录制。
 
-### 自动任务
+> 非官方项目，与米哈游 / HoYoverse 无关。名称和用途与游戏官方无关，游戏名称、角色及美术资源版权归其权利人所有。使用自动化工具可能违反游戏用户协议，请自行评估并承担风险。
 
-- 内置星铁 Project Interface：
-  - 启动星铁（官服）
-  - 启动星铁（云·官服）
-  - 启动星铁（B服）
-  - 启动星铁（国际服）
-- “我的任务”：列出在编辑页保存的用户任务，可直接运行。
-- 运行前通过 Shizuku 或 root 在虚拟屏上启动目标应用。
+## 功能
 
-### 任务编辑
+| 功能 | Android 端 | Windows 桌面端 |
+|---|---|---|
+| 自动任务 | 内置 4 个星铁启动任务（官服 / 云·官服 / B 服 / 国际服） | 启动官服 / 国际服 / B 服程序，打开云·官服网页 |
+| 我的任务 | 保存、运行、重命名、编辑用户任务 | 同样保留 |
+| 任务编辑 | 虚拟屏预览、全屏预览、截图裁剪、模板识别点击、等待、滑动录制 | 游戏窗口实时预览、全屏预览、截图裁剪、模板识别点击、等待、滑动录制 |
+| 目标选择 | 首页选择星铁 / 云·星铁；任务可分别指定目标 | 首页选择官服 / 国际服 / B 服 / 云·官服 |
+| 运行方式 | Shizuku 或 root；虚拟屏在后台运行 | 直接控制桌面上的游戏窗口，支持后台截图与前台输入 |
 
-“编辑”标签提供：
-
-- 启动虚拟屏并实时预览
-- 在预览上触摸操作游戏
-- 截图当前虚拟屏
-- 拖拽框选区域
-- 保存为模板图片
-- 添加“识别模板并点击”步骤
-- 添加“等待”步骤
-- 删除步骤
-- 保存任务
-- 运行任务
-
-步骤会转换成 MaaFramework pipeline：`StartApp`、`TemplateMatch`、`Click`、`DirectHit` 和 `post_delay`。
-
-## 运行要求
-
-- Android 9（API 28）及以上
-- Shizuku 或 root
-- 目标游戏已安装
-- 首次运行授予通知、电池白名单等权限
+两端都支持把步骤转换成 MaaFramework pipeline（`TemplateMatch`、`Click`、`Swipe`、`DirectHit`、`post_delay`）。原排轴、伤害计算、机制模拟和 Wiki 调用的数据与界面已移除，只保留自动化相关功能。
 
 ## 工程结构
 
-- `app/`：MaaFwApp 外壳、任务编辑页、用户任务执行
-- `hidden-api/`：Android 隐藏 API 桥接
-- `pi/`：星铁 Project Interface 与启动 pipeline
-- `pi-profile.yaml`：MaaFwApp 的资源打包配方
-- `LICENSE`：AGPL-3.0
-- 用户任务数据保存在应用外部私有目录的 `user_task/` 下，模板在 `user_task/templates/`
+```text
+.
+├── app/                 Android 端应用（MaaFwApp 外壳、任务编辑、用户任务）
+├── hidden-api/          Android 隐藏 API 桥接
+├── pi/                  星铁 Project Interface 与启动 pipeline
+├── pi-profile.yaml      资源打包配方
+├── semi-icons/          Semi Design 图标资源模块
+├── desktop/             Windows 桌面端（Python + PySide6 + maafw）
+├── scripts/             构建辅助脚本
+├── docs/                设计文档
+├── LICENSE               AGPL-3.0
+├── LICENSE-LGPL-3.0.md   MaaFramework 的 LGPL-3.0 文本
+├── LICENSE-GPL-3.0.md    LGPL-3.0 引用的 GPL-3.0 文本
+├── LICENSE-APACHE-2.0    scrcpy / Shizuku 等 Apache-2.0 文本
+└── THIRD_PARTY_NOTICES.md 第三方代码与组件声明
+```
 
-## 构建
+## Android 端
 
-当前设备环境需要：
+### 运行要求
+
+- Android 9（API 28）及以上
+- Shizuku（内置 13.6.0 安装/升级入口）或 root
+- 已安装目标游戏（星铁或云·星铁）
+- 首次运行需授予通知、电池白名单等权限
+
+### 构建
+
+需要：
 
 - JDK 17
 - Android SDK 37 平台与 build-tools
-- MaaFramework Android 产物（`scripts/setup_maa_framework.py`）
+- MaaFramework Android 产物（`python scripts/setup_maa_framework.py`）
 - arm64 预编译 native：`libbridge.so`、`liblauncher.so`、`libagentexec.so` 和 `libc++_shared.so`
-- 本 arm64 主机上 x86_64 的 AAPT2/AIDL 通过 QEMU shim 运行
+- 在 arm64 主机上，x86_64 的 AAPT2/AIDL 通过 QEMU shim 运行
 
 构建命令示例：
 
 ```bash
 gradle :app:assembleDebug \
-  -Pandroid.aapt2FromMavenOverride=/root/toolchains/aapt2-shim37/aapt2
+  -Pandroid.aapt2FromMavenOverride=/path/to/aapt2
 ```
 
-`local.properties` 中需要配置 `sdk.dir`、`pi.profile` 和 `build.debugAbi=arm64-v8a`。
+`local.properties` 需要配置 `sdk.dir`、`pi.profile` 和 `build.debugAbi=arm64-v8a`。更详细的资源接入规则见 [INTEGRATION.md](INTEGRATION.md)。
 
-## 当前验证
+### 当前状态
 
-- `:app:verifyPiAssets` 通过，内置 4 个星铁启动任务。
-- 编辑器相关单元测试通过：
-  - `UserTaskPipelineTest`：2 个
-  - `UserTaskStoreTest`：1 个
-- 0.1.1 已在真机验证：
-  - Shizuku 已授权，特权服务就绪；
-  - 云星铁在虚拟屏中启动并显示实时预览；
-  - 截图对话框可框选“开始游戏”并保存模板；
-  - 任务出现“识别并点击 模板”步骤；
-  - 运行任务后画面从云星铁启动页变成星铁加载画面。
-- 0.1.2 增加了 `PiInstaller.ensureInstalled()`。
-- 0.1.3 增加了用户任务自动收尾清理和“星铁启动（4个任务）”预设配置。
-- 0.1.3 已覆盖安装；更新后 Shizuku 授权被清除，当前需要在 Shizuku 里重新授权 StarRailAxis。
+- Android 版本 0.2.0（versionCode 10）：包含新应用图标、品牌加载界面，首页“服务器”和任务编辑页“目标游戏”选择。
+- 0.1.x 时期已在真机验证过虚拟屏启动、模板裁剪、识别点击和用户任务收尾。
+- 编辑器相关单元测试通过：`UserTaskPipelineTest`、`UserTaskStoreTest`；全量单测中存在 MockK/ByteBuddy 环境初始化失败，与业务断言无关。
 
-## 已知限制
+### 已知限制
 
-- 0.1.3 已安装，但 Shizuku 重新授权、任务收尾清理和预设刚刚配置尚未复测。
-- “自动任务”页内置启动任务需要先在“选择配置”里创建运行配置；0.1.3 已提供预设模板。
-- 应用图标仍为 MaaFwApp 默认图标。
-- 版本名仍沿用 MaaFwApp 的 git 版本。
+- 不同 ROM 对虚拟屏、后台运行和 Shizuku 的行为可能不同，需要真机验证。
+- 任务数据保存在应用外部私有目录的 `user_task/` 下，模板在 `user_task/templates/`。
+
+## Windows 桌面端
+
+桌面端源码在 [`desktop/`](desktop/README.md)，使用 Python + PySide6，抓屏/模板匹配/点击/滑动通过 `maafw` 6.0.0 的 Win32 控制器完成。
+
+快速开始：
+
+1. 安装 64 位 Python 3.10 或更高版本。
+2. 把 `desktop/` 复制到 Windows（路径尽量不含中文）。
+3. 双击 `desktop/start.bat`，首次运行会安装依赖。
+4. 在设置里为官服 / 国际服 / B 服选择 `StarRail.exe`，回到首页启动游戏，再到任务编辑里截图裁剪、添加等待、录制滑动并运行。
+
+桌面端的截图方式、鼠标方式、窗口匹配、已知限制和排查说明见 [desktop/README.md](desktop/README.md)。在 Linux 开发机上可以运行 `desktop/` 的自动化测试：
+
+```bash
+cd desktop
+python -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
+```
+
+## 数据兼容
+
+桌面端的任务文件与 Android 版 `user_task/data.json` 字段兼容：
+
+```text
+user_task/
+├── data.json        任务与模板登记
+└── templates/       模板 PNG
+```
+
+Android 版的任务和模板可以复制到桌面端的 `%APPDATA%\StarRailAxis\user_task\` 中继续使用；云·星铁任务在桌面端不支持自动点击，需要改为桌面服务器。
+
+## 许可证
+
+本项目以 **AGPL-3.0** 发布，完整文本见 [LICENSE](LICENSE)。仓库内还包含或依赖其他开源项目，请同时遵守各自的许可证：
+
+- MaaFwApp、MaaMeow：AGPL-3.0
+- MaaFramework / maafw：LGPL-3.0（[LICENSE-LGPL-3.0.md](LICENSE-LGPL-3.0.md)、[LICENSE-GPL-3.0.md](LICENSE-GPL-3.0.md)）
+- scrcpy、Shizuku：Apache-2.0（[LICENSE-APACHE-2.0](LICENSE-APACHE-2.0)）
+- 其他组件与桌面端依赖见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+
+## 名称说明
+
+`StarRailAxis` 这个名字沿用自项目早期的定位——在《崩坏：星穹铁道》里做“排轴”（行动轴）和机制计算。后来这些功能已移除，只保留自动化部分，名称继续作为项目名使用。中文副标题使用“星穹自动化”。
+
+## 致谢
+
+- [MaaFramework](https://github.com/MaaXYZ/MaaFramework) — 图像识别与自动化框架
+- [MaaFwApp](https://github.com/Aliothmoon/MaaFwApp) — Android 应用外壳
+- [MaaMeow](https://github.com/Aliothmoon/MAA-Meow) — 通知、焦点岛和虚拟屏相关实现参考
+- [scrcpy](https://github.com/Genymobile/scrcpy) — Android 系统服务反射与虚拟显示相关代码
+- [Shizuku](https://github.com/RikkaApps/Shizuku) — 无 root 权限的特权服务
