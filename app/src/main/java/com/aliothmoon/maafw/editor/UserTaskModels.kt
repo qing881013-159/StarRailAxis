@@ -32,11 +32,24 @@ data class UserStep(
     val toY: Float = 0f,
     val durationMs: Long = 300L,
     val label: String = "",
+    val condition: UserCondition? = null,
 )
+
+@Serializable
+data class UserCondition(val gate: UserGate, val templateIds: List<String>, val threshold: Float = 0.8f)
+
+@Serializable
+enum class UserGate(val title: String) {
+    AND("与 · 全部出现"), OR("或 · 任一出现"), NOT("非 · 未出现"),
+    NAND("与非 · 未全部出现"), NOR("或非 · 均未出现");
+
+    fun accepts(count: Int) = if (this == NOT) count == 1 else count in 2..8
+}
 
 @Serializable
 enum class UserStepType {
     CLICK_TEMPLATE,
+    CLICK_POINT,
     WAIT,
     SWIPE,
 }

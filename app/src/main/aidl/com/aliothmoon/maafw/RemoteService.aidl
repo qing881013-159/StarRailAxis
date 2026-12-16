@@ -179,6 +179,10 @@ interface RemoteService {
     /** 当前帧编码成 JPEG 直接回传（长边缩到 1280）；无帧或失败返回 null。完成推送附图用 */
     byte[] captureFrameJpeg(int quality) = 93;
 
+    /** 仅返回目标应用位于前台的后台虚拟屏；无法确认时返回 -1。 */
+    int editorDisplay(String target) = 94;
+    boolean editorTouch(String target, int displayId, int action, int x, int y) = 95;
+
     /** 后台虚拟屏上的目标游戏帧率；未监控返回 -1 */
     float getGameFps() = 76;
     /** app 每轮开始前注册；InputText 里按键打不出来的文本经它交给无障碍写入 */

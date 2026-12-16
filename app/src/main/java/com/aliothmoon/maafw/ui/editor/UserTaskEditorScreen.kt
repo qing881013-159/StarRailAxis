@@ -76,6 +76,7 @@ import com.aliothmoon.maafw.constant.AppPaths
 import com.aliothmoon.maafw.domain.GameTarget
 import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.editor.UserStep
+import com.aliothmoon.maafw.editor.UserCondition
 import com.aliothmoon.maafw.editor.UserStepType
 import com.aliothmoon.maafw.editor.UserTask
 import com.aliothmoon.maafw.editor.UserTaskData
@@ -96,8 +97,10 @@ import com.aliothmoon.maafw.ui.tasks.FullscreenPreview
 import com.aliothmoon.maafw.ui.tasks.previewTouchInput
 import com.aliothmoon.maafw.ui.tasks.rememberMovablePreview
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.compose.koinInject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -131,6 +134,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
     var swipeContact by remember { mutableStateOf(-1) }
     var swipeStartNorm by remember { mutableStateOf<Offset?>(null) }
     var swipeStartAt by remember { mutableStateOf(0L) }
+    var editorOwner by remember { mutableStateOf<Triple<String, String?, String>?>(null) }
 
     val runnerState by runnerPort.state.collectAsStateWithLifecycle()
     val runMode by settings.runMode.collectAsStateWithLifecycle()
@@ -195,7 +199,13 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
             val duration = (SystemClock.elapsedRealtime() - swipeStartAt).coerceIn(80L, 2000L)
             if (start != null) {
                 val distance = hypot((nx - start.x) * resolution.width, (ny - start.y) * resolution.height)
-                if (distance >= resolution.width * 0.02f) addSwipeStep(start, Offset(nx, ny), duration)
+                if (distance >= resolution.width * 0.02f) {
+                    addSwipeStep(start, Offset(nx, ny), duration)
+                } else {
+                    updateTask { it.copy(steps = it.steps + UserStep(type = UserStepType.CLICK_POINT,
+                        fromX = start.x.coerceIn(0f, 1f), fromY = start.y.coerceIn(0f, 1f))) }
+                    message = "已录入点击位置"
+                }
             }
             recordingSwipe = false
             swipeContact = -1
@@ -272,12 +282,31 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
             )
             val resource = runCatching { store.materializeResource(session, store.load(), resolution) }.getOrNull()
             if (resource == null) { message = "无法生成编辑资源"; return@launch }
-            val result = runnerPort.start(UserTaskRunPlan.runPlan(resource, "编辑会话"), UUID.randomUUID().toString())
-            message = if (result is RunnerCommandResult.Accepted) "虚拟屏启动请求已发送" else "启动失败"
+            val executionId = UUID.randomUUID().toString()
+            val result = runnerPort.start(UserTaskRunPlan.runPlan(resource, "编辑会话"), executionId)
+            if (result !is RunnerCommandResult.Accepted) {
+                val reason = (result as? RunnerCommandResult.Rejected)?.reason
+                message = "虚拟屏启动失败：${reason ?: "运行器未接受启动请求"}"
+                return@launch
+            }
+            editorOwner = Triple(executionId, selected?.id, packageName)
+            val launched = withTimeoutOrNull(20.seconds) {
+                runnerPort.state.first { state ->
+                    !state.phase.isBusy || (state.activeExecution?.executionId == executionId &&
+                        state.phase == com.aliothmoon.maafw.runner.RunnerPhase.Running)
+                }
+            }
+            val label = GameTarget.fromPackage(packageName)?.label ?: packageName
+            message = when {
+                launched == null -> "启动超时，请检查 Shizuku/Root 服务和虚拟屏权限。"
+                launched.phase == com.aliothmoon.maafw.runner.RunnerPhase.Running -> "虚拟屏已启动：$label"
+                else -> "启动未完成：${launched.latestResult ?: "请查看运行日志"}"
+            }
         }
     }
 
     fun stopRun() {
+        editorOwner = null
         scope.launch { userTaskRunner.stopCurrent(); message = "已请求停止" }
     }
 
@@ -312,6 +341,22 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { startEditSession() }, enabled = !busy) { Text("启动虚拟屏") }
+            val owner = editorOwner
+            val active = owner != null && selected != null && owner.second == selected.id &&
+                owner.third == selected.packageName && owner.first == runnerState.activeExecution?.executionId &&
+                runnerState.phase == com.aliothmoon.maafw.runner.RunnerPhase.Running && runMode == RunMode.BACKGROUND
+            androidx.compose.runtime.key(owner, selected?.id, selected?.packageName, resolution, surfaceEpoch) {
+                var session by remember { mutableStateOf<EditorVisionSession?>(null) }
+                VisionPanel(enabled = active, capture = {
+                    val id = checkNotNull(owner)
+                    val current = EditorVisionSession(id.first, id.third, resolution, runnerPort, settings, servicePort)
+                    session = current
+                    current.capture()
+                }, onSave = { steps ->
+                    updateTask { it.copy(steps = it.steps + steps) }
+                    message = "已添加 ${steps.size} 个 AI 步骤，可在下方调整顺序和条件"
+                }, execute = { checkNotNull(session).execute(it) })
+            }
             OutlinedButton(onClick = { stopRun() }, enabled = busy) { Text("停止") }
             OutlinedButton(onClick = { capture() }, enabled = busy && selected != null) { Text("截图选区") }
             OutlinedButton(onClick = { fullscreen = true }, enabled = busy) { Text("全屏虚拟屏") }
@@ -333,7 +378,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
         HorizontalDivider()
         Spacer(Modifier.height(8.dp))
         Text("我的任务", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-        Text("点击书签切换配置，长按步骤卡片并上下拖动可调整顺序。", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+        Text("点击书签切换配置；步骤卡右侧上下箭头调整顺序。", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -371,22 +416,25 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(8.dp))
             Text("步骤（${selected.steps.size}）", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-            Text("使用步骤卡片右侧的上下箭头调整顺序。", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            Text("点“添加执行条件”设置逻辑门；上下箭头调整顺序。", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
             selected.steps.forEachIndexed { index, step ->
                 StepCard(
                     index = index,
                     step = step,
                     templates = data.templates,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    onCondition = { condition -> updateTask { task ->
+                        task.copy(steps = task.steps.map { if (it.id == step.id) it.copy(condition = condition) else it })
+                    } },
                     onDelete = { removeStep(step.id) },
                     onMoveUp = { moveStep(step.id, -1) },
                     onMoveDown = { moveStep(step.id, 1) },
                     canMoveDown = index < selected.steps.lastIndex,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { addWait() }) { Text("添加等待") }
-                OutlinedButton(onClick = { recordingSwipe = true; fullscreen = true }, enabled = busy) { Text("录制滑动") }
+                OutlinedButton(onClick = { recordingSwipe = true; fullscreen = true }, enabled = busy) { Text("录制点击或滑动") }
                 OutlinedButton(onClick = { capture() }, enabled = busy) { Text("截图并添加点击") }
             }
             Spacer(Modifier.height(8.dp))
@@ -424,7 +472,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
                 actions = {
                     Row(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         SmallFloatingActionButton(onClick = { recordingSwipe = !recordingSwipe; swipeContact = -1; swipeStartNorm = null }) {
-                            Icon(imageVector = if (recordingSwipe) Icons.Outlined.Stop else Icons.Outlined.Swipe, contentDescription = if (recordingSwipe) "停止录制滑动" else "录制滑动")
+                            Icon(imageVector = if (recordingSwipe) Icons.Outlined.Stop else Icons.Outlined.Swipe, contentDescription = if (recordingSwipe) "停止录制点击或滑动" else "录制点击或滑动")
                         }
                         SmallFloatingActionButton(onClick = { capture() }) { Icon(Icons.Outlined.PhotoCamera, contentDescription = "截图") }
                     }
@@ -461,12 +509,20 @@ private fun StepCard(
     step: UserStep,
     templates: List<UserTemplate>,
     modifier: Modifier = Modifier,
+    onCondition: (UserCondition?) -> Unit,
     onDelete: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     canMoveDown: Boolean,
 ) {
+    var editing by remember(step.id) { mutableStateOf(false) }
+    if (editing) ConditionDialog(step.condition, templates, { editing = false }) {
+        onCondition(it)
+        editing = false
+    }
     val (icon, accent, summary, detail) = when (step.type) {
+        UserStepType.CLICK_POINT -> Quad(Icons.Outlined.TouchApp, Color(0xFF3977C4), "坐标点击",
+            "${(step.fromX * 100).toInt()}%, ${(step.fromY * 100).toInt()}%")
         UserStepType.WAIT -> Quad(Icons.Outlined.HourglassEmpty, Color(0xFF8E6BC8), "等待", "${step.waitMs} ms")
         UserStepType.SWIPE -> Quad(
             Icons.Outlined.Swipe, Color(0xFF168A83), "滑动",
@@ -493,12 +549,18 @@ private fun StepCard(
             }
             TextButton(onClick = onDelete) { Text("删除") }
         }
+        TextButton(onClick = { editing = true }, modifier = Modifier.fillMaxWidth()) {
+            val condition = step.condition
+            Text(if (condition == null) "+ 添加执行条件" else condition.gate.title + "：" +
+                condition.templateIds.joinToString("、") { id -> templates.find { it.id == id }?.name ?: "模板缺失" })
+        }
     }
 }
 
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 private fun stepLabel(step: UserStep, templates: List<UserTemplate>): String = when (step.type) {
+    UserStepType.CLICK_POINT -> "坐标点击 ${(step.fromX * 100).toInt()}%, ${(step.fromY * 100).toInt()}%"
     UserStepType.WAIT -> "等待 ${step.waitMs} ms"
     UserStepType.SWIPE -> "录制滑动 ${(step.fromX * 100).toInt()}%,${(step.fromY * 100).toInt()}% → ${(step.toX * 100).toInt()}%,${(step.toY * 100).toInt()}%（${step.durationMs}ms）"
     UserStepType.CLICK_TEMPLATE -> {

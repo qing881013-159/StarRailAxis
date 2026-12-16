@@ -59,14 +59,13 @@ class UserTaskStore(
         val imageDir = File(resourceDir, "image").apply { mkdirs() }
 
         val usedTemplates = task.steps
-            .mapNotNull { it.templateId }
+            .flatMap { listOfNotNull(it.templateId) + it.condition?.templateIds.orEmpty() }
             .distinct()
             .mapNotNull { id -> data.templates.firstOrNull { it.id == id } }
         usedTemplates.forEach { template ->
             val source = templateFile(template)
-            if (source.isFile) {
-                source.copyTo(File(imageDir, template.fileName), overwrite = true)
-            }
+            require(source.isFile) { "模板文件缺失：${template.name}" }
+            source.copyTo(File(imageDir, template.fileName), overwrite = true)
         }
 
         val pipeline: JsonObject = UserTaskPipeline.build(task, data.templates, resolution)

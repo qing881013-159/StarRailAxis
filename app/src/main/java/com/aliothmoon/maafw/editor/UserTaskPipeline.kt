@@ -28,19 +28,54 @@ object UserTaskPipeline {
     ): JsonObject {
         val templateById = templates.associateBy { it.id }
         return buildJsonObject {
-            val firstNode = if (task.steps.isEmpty()) null else stepNode(0)
+            // 按顺序匹配：同一轮先判断条件，未命中则走 DirectHit，不把正常跳过当成超时。
+            fun candidates(index: Int) = kotlinx.serialization.json.buildJsonArray {
+                val step = task.steps.getOrNull(index) ?: return@buildJsonArray
+                if (step.condition == null) add(JsonPrimitive(stepNode(index))) else {
+                    add(JsonPrimitive("Gate_$index"))
+                    add(JsonPrimitive("Skip_$index"))
+                }
+            }
             put(
                 START_NODE,
                 buildJsonObject {
                     put("action", "StartApp")
                     put("package", task.packageName)
-                    putJsonArray("next") {
-                        if (firstNode != null) add(JsonPrimitive(firstNode))
-                    }
+                    put("next", candidates(0))
                 },
             )
             task.steps.forEachIndexed { index, step ->
-                val nextNode = if (index + 1 < task.steps.size) stepNode(index + 1) else null
+                step.condition?.let { condition ->
+                    val gate = condition.gate
+                    val ids = condition.templateIds
+                    require(gate.accepts(ids.distinct().size) && ids.distinct().size == ids.size)
+                    require(condition.threshold in 0f..1f)
+                    val leaves = ids.mapIndexed { n, id ->
+                        val name = "Match_${index}_$n"
+                        val template = templateById[id] ?: error("步骤 ${index + 1} 缺少条件模板")
+                        put(name, buildJsonObject {
+                            put("recognition", "TemplateMatch")
+                            put("template", template.fileName)
+                            put("threshold", condition.threshold.toDouble())
+                        })
+                        name
+                    }
+                    put("Gate_$index", buildJsonObject {
+                        val or = gate == UserGate.OR || gate == UserGate.NOR
+                        put("recognition", if (or) "Or" else "And")
+                        putJsonArray(if (or) "any_of" else "all_of") { leaves.forEach { add(JsonPrimitive(it)) } }
+                        put("inverse", gate == UserGate.NOT || gate == UserGate.NAND || gate == UserGate.NOR)
+                        put("action", "DoNothing")
+                        put("pre_delay", 0); put("post_delay", 0)
+                        putJsonArray("next") { add(JsonPrimitive(stepNode(index))) }
+                    })
+                    put("Skip_$index", buildJsonObject {
+                        put("recognition", "DirectHit")
+                        put("action", "DoNothing")
+                        put("pre_delay", 0); put("post_delay", 0)
+                        put("next", candidates(index + 1))
+                    })
+                }
                 put(
                     stepNode(index),
                     buildJsonObject {
@@ -52,6 +87,15 @@ object UserTaskPipeline {
                                 put("template", template.fileName)
                                 put("threshold", step.threshold.toDouble())
                                 put("action", "Click")
+                            }
+                            UserStepType.CLICK_POINT -> {
+                                require(step.fromX in 0f..1f && step.fromY in 0f..1f)
+                                put("recognition", "DirectHit")
+                                put("action", "Click")
+                                putJsonArray("target") {
+                                    add(JsonPrimitive(scale(step.fromX, resolution.width)))
+                                    add(JsonPrimitive(scale(step.fromY, resolution.height)))
+                                }
                             }
                             UserStepType.WAIT -> {
                                 put("recognition", "DirectHit")
@@ -72,9 +116,7 @@ object UserTaskPipeline {
                                 put("duration", step.durationMs)
                             }
                         }
-                        putJsonArray("next") {
-                            if (nextNode != null) add(JsonPrimitive(nextNode))
-                        }
+                        put("next", candidates(index + 1))
                     },
                 )
             }

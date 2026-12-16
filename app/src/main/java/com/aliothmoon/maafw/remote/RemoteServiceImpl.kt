@@ -484,6 +484,28 @@ class RemoteServiceImpl : RemoteService.Stub() {
         }
     }
 
+    override fun editorDisplay(target: String?): Int {
+        if (target.isNullOrBlank() || !isTaskKeepAlive()) return -1
+        val id = backgroundDisplayId()?.takeIf { it > 0 } ?: return -1
+        val top = ActivityUtils.probeDisplay(id) as? ActivityUtils.DisplayOccupancy.Occupied
+        return if (top?.topPackage == target && backgroundDisplayId() == id) id else -1
+    }
+
+    override fun editorTouch(target: String?, displayId: Int, action: Int, x: Int, y: Int): Boolean {
+        if (displayId <= 0 || backgroundDisplayId() != displayId) return false
+        if (action == 3) {
+            InputControlUtils.cancel(displayId)
+            return true
+        }
+        if (editorDisplay(target) != displayId) return false
+        return when (action) {
+            0 -> InputControlUtils.down(x, y, 15, displayId) == InputControlUtils.TouchResult.DELIVERED
+            1 -> InputControlUtils.up(x, y, 15, displayId)
+            2 -> InputControlUtils.move(x, y, 15, displayId)
+            else -> false
+        }
+    }
+
     override fun captureFrameJpeg(quality: Int): ByteArray? {
         var frame: Bitmap? = null
         var scaled: Bitmap? = null
