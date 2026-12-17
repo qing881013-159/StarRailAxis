@@ -57,15 +57,19 @@ internal fun VisionPanel(
     capture: suspend () -> ByteArray?,
     onSave: (List<UserStep>) -> Unit,
     execute: suspend (UserStep) -> Unit,
+    initialPrompt: String = "",
+    persona: com.aliothmoon.maafw.ai.AiPersona? = null,
+    targetLabel: String = "",
 ) {
     var open by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }) { Text("AI 识图") }
+    OutlinedButton(onClick = { open = true }) { Text(if (persona == null) "AI 识图" else "虚拟屏指令 · 截图预览") }
     if (!open) return
     val context = LocalContext.current.applicationContext
     val store = remember { VisionStore(context) }
     var settings by remember { mutableStateOf(store.read()) }
     var editing by remember { mutableStateOf(!settings.hasKey) }
-    var prompt by remember { mutableStateOf("") }
+    val limit = remember { com.aliothmoon.maafw.ai.AiStore(context).stepLimit }
+    var prompt by remember { mutableStateOf(initialPrompt.takeIf { it.length <= 1000 }.orEmpty()) }
     var frame by remember { mutableStateOf<VisionFrame?>(null) }
     var preview by remember { mutableStateOf<VisionPlan?>(null) }
     var status by remember { mutableStateOf("") }
@@ -107,7 +111,9 @@ internal fun VisionPanel(
         Surface {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("AI 识图 · 仅限当前虚拟屏")
+                Text("AI 识图 · 仅限当前虚拟屏 · 最多 $limit 步")
+                if (targetLabel.isNotBlank()) Text(targetLabel)
+                if (initialPrompt.length > 1000) Text("请将指令缩短到 1000 字以内后再截图。")
                 val shot = frame
                 val plan = preview
                 if (editing) {
@@ -148,7 +154,9 @@ internal fun VisionPanel(
                     Button(enabled = enabled, onClick = {
                         frame = null
                         runAction("正在识图…", "请求失败或没有合规步骤，请检查配置、目标与截图") {
-                            preview = VisionClient.request(store, settings, prompt, shot)
+                            check(store.read() == settings)
+                            preview = VisionClient.request(store, settings, prompt, shot, limit,
+                                persona?.let { "${it.title} · ${it.subtitle}" } ?: "任务助手")
                             status = ""
                         }
                     }) { Text("同意本次发送") }
@@ -157,8 +165,12 @@ internal fun VisionPanel(
                     plan.steps.forEachIndexed { index, step -> Text("${index + 1}. ${step.describe()}") }
                     Button(enabled = enabled, onClick = {
                         preview = null
-                        onSave(plan.steps)
-                        open = false
+                        try {
+                            onSave(plan.steps)
+                            status = "已保存 ${plan.steps.size} 步，可在编辑页查看和设置执行条件。"
+                        } catch (_: Exception) {
+                            status = "任务已变更或写入失败，请重新检查。"
+                        }
                     }) { Text("确认保存到任务（不执行）") }
                     OutlinedButton(enabled = enabled, onClick = {
                         preview = null

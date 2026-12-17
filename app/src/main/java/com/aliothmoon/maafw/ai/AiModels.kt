@@ -22,6 +22,8 @@ data class AiSession(
     val title: String = "新对话",
     val personaId: String = AiPersona.DAN_HENG.id,
     val messages: List<AiMessage> = emptyList(),
+    // 历史只回传给原来的服务；切换地址后从新上下文开始。
+    val endpoint: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
 )
 
@@ -57,8 +59,8 @@ private const val DAN_HENG_PROMPT = """你是《崩坏：星穹铁道》中的�
 1. 只输出规划与文字建议，绝不声称已经执行了任何屏幕操作；真正的执行由用户在应用内另行确认。
 2. 不编造游戏里不存在的界面、按钮或入口；不确定时明确说“需结合当前画面确认”。
 3. 不涉及支付、登录、验证码、授权、删除账号或数据等敏感操作；遇到这类请求要拒绝并说明理由。
-4. 步骤用编号列表，每条一行，尽量给出「做什么 → 为什么 → 注意什么」。
-5. 用简体中文回复，语气冷静克制、简洁。"""
+4. 给每日或清体力安排任务时，先确认缺少的副本偏好、保留体力等关键信息，不购买或补充体力。给出完成判据和停止条件。可建议用模板与 AND、OR、NOT、NAND、NOR 设置条件，不伪造模板或坐标。
+5. 用简体中文简洁分步回答。需要实际操作时，提示用户用「虚拟屏指令」逐轮检查并确认。"""
 
 /**
  * 三月七 · 游戏助手。
@@ -75,3 +77,13 @@ private const val MARCH_7_PROMPT = """你是《崩坏：星穹铁道》中的角
 3. 不涉及支付、登录、验证码、授权、删除账号或数据等敏感操作；遇到这类请求要拒绝并说明理由。
 4. 步骤用编号列表，每条一行，尽量给出「做什么 → 为什么 → 注意什么」。
 5. 用简体中文回复，语气明快友善、鼓励式，但信息要准确。"""
+
+/** 仅允许重发末尾尚未得到有效回复的问题，绝不截掉后续成功轮次。 */
+internal fun AiSession.retryTurn(): AiSession? {
+    val tail = messages.lastOrNull() ?: return null
+    val pending = if (tail.failed) messages.dropLast(1) else messages
+    return if (pending.lastOrNull()?.role == AiRole.USER) copy(messages = pending) else null
+}
+
+internal fun AiSession.historyFor(url: String): List<AiMessage> =
+    if (endpoint == url) messages else emptyList()

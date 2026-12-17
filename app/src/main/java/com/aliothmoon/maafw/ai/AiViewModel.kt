@@ -2,6 +2,8 @@ package com.aliothmoon.maafw.ai
 
 import android.content.Context
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.aliothmoon.maafw.vision.VisionSettings
 import com.aliothmoon.maafw.vision.VisionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -10,9 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineStart
 
 data class AiUiState(
     val sessions: List<AiSession> = emptyList(),
@@ -20,12 +20,13 @@ data class AiUiState(
     val persona: AiPersona = AiPersona.DAN_HENG,
     val contextTurns: Int = 10,
     val generating: Boolean = false,
+    val activeRequestId: String? = null,
     /** 未配置 API 时用于引导；由 UI 展示 */
     val needsConfig: Boolean = false,
 )
 
 /**
- * 聊天会话的进程级单例：会话跨 tab 保留，纯文本聊天不依赖虚拟屏。
+ * Activity 级聊天会话：会话跨 tab 保留，纯文本聊天不依赖虚拟屏。
  * 模型 / HTTPS 地址 / 加密密钥复用视觉 API 的 [VisionStore]，上下文轮数与人格存 [AiStore]。
  */
 class AiViewModel(context: Context) : ViewModel() {
@@ -33,69 +34,70 @@ class AiViewModel(context: Context) : ViewModel() {
     private val aiStore = AiStore(context)
     private val visionStore = VisionStore(context)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var generationJob: Job? = null
 
     private val settings = aiStore.readSettings()
-    private val _uiState = MutableStateFlow(
+    private val _uiState = MutableStateFlow(run {
+        val sessions = aiStore.loadSessions()
+        val id = aiStore.readActiveSessionId()
+        val active = sessions.firstOrNull { it.id == id } ?: sessions.firstOrNull()
         AiUiState(
-            sessions = aiStore.loadSessions(),
-            activeSessionId = aiStore.readActiveSessionId(),
-            persona = AiPersona.fromId(settings.personaId),
-            contextTurns = settings.contextTurns,
-            needsConfig = !visionStore.read().hasKey,
-        ),
-    )
+            sessions = sessions, activeSessionId = active?.id,
+            persona = AiPersona.fromId(active?.personaId ?: settings.personaId),
+            contextTurns = settings.contextTurns, needsConfig = !visionStore.read().hasKey,
+        )
+    })
     val uiState: StateFlow<AiUiState> = _uiState.asStateFlow()
 
-    private fun activeSession(): AiSession? =
-        _uiState.value.sessions.firstOrNull { it.id == _uiState.value.activeSessionId }
+    private fun activeSession(): AiSession? = uiState.value.run { sessions.firstOrNull { it.id == activeSessionId } }
 
-    private fun upsert(session: AiSession) {
-        val sessions = _uiState.value.sessions.map { if (it.id == session.id) session else it }
-        _uiState.update { it.copy(sessions = sessions, activeSessionId = session.id) }
+    private fun publish(sessions: List<AiSession>, active: AiSession?) {
+        val persona = active?.let { AiPersona.fromId(it.personaId) } ?: uiState.value.persona
+        _uiState.update { it.copy(sessions = sessions, activeSessionId = active?.id, persona = persona) }
         aiStore.saveSessions(sessions)
-        aiStore.saveActiveSessionId(session.id)
+        aiStore.saveActiveSessionId(active?.id)
+        updateSettings()
+    }
+
+    private fun replace(session: AiSession) {
+        publish(uiState.value.sessions.map { if (it.id == session.id) session else it }, session)
     }
 
     private fun updateSettings() {
-        aiStore.saveSettings(
-            AiChatSettings(contextTurns = _uiState.value.contextTurns, personaId = _uiState.value.persona.id),
-        )
+        aiStore.saveSettings(AiChatSettings(uiState.value.contextTurns, uiState.value.persona.id))
     }
 
-    /** 新建对话并切到它；标题随第一条用户消息回填。 */
     fun newSession() {
-        val session = AiSession()
-        val sessions = listOf(session) + _uiState.value.sessions
-        _uiState.update { it.copy(sessions = sessions, activeSessionId = session.id) }
-        aiStore.saveSessions(sessions)
-        aiStore.saveActiveSessionId(session.id)
+        stop()
+        val session = AiSession(personaId = uiState.value.persona.id)
+        publish(listOf(session) + uiState.value.sessions, session)
     }
 
     fun selectSession(id: String) {
-        if (_uiState.value.sessions.none { it.id == id }) return
-        _uiState.update { it.copy(activeSessionId = id) }
-        aiStore.saveActiveSessionId(id)
+        val session = uiState.value.sessions.firstOrNull { it.id == id } ?: return
+        if (id == uiState.value.activeSessionId) return
+        stop()
+        publish(uiState.value.sessions, session)
     }
 
     fun deleteSession(id: String) {
-        val remaining = _uiState.value.sessions.filterNot { it.id == id }
-        val nextActive = if (_uiState.value.activeSessionId == id) remaining.firstOrNull()?.id else _uiState.value.activeSessionId
-        _uiState.update { it.copy(sessions = remaining, activeSessionId = nextActive) }
-        aiStore.saveSessions(remaining)
-        aiStore.saveActiveSessionId(nextActive)
+        if (id != uiState.value.activeSessionId) return
+        stop()
+        val remaining = uiState.value.sessions.filterNot { it.id == id }
+        publish(remaining, remaining.firstOrNull())
     }
 
-    /** 清空当前会话的消息（保留会话本身与标题）。 */
     fun clearActiveSession() {
         val session = activeSession() ?: return
-        upsert(session.copy(messages = emptyList()))
+        stop()
+        replace(session.copy(title = "新对话", messages = emptyList(), endpoint = null))
     }
 
     fun setPersona(persona: AiPersona) {
+        if (persona == uiState.value.persona) return
+        stop()
         _uiState.update { it.copy(persona = persona) }
-        updateSettings()
+        activeSession()?.let { replace(it.copy(personaId = persona.id)) } ?: updateSettings()
     }
 
     fun setContextTurns(turns: Int) {
@@ -107,73 +109,70 @@ class AiViewModel(context: Context) : ViewModel() {
         _uiState.update { it.copy(needsConfig = !visionStore.read().hasKey) }
     }
 
-    fun send(text: String) {
+    fun send(text: String): Boolean {
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || _uiState.value.generating) return
-        val session = activeSession() ?: run { newSession(); activeSession()!! }
-        val userMessage = AiMessage(role = AiRole.USER, content = trimmed)
-        val withUser = session.copy(
+        if (trimmed.length !in 1..4000 || uiState.value.generating) return false
+        val config = visionStore.read()
+        if (!config.hasKey) { refreshConfig(); return false }
+        val url = config.url().toString()
+        val current = activeSession()
+        if (current != null && current.messages.isNotEmpty() && current.endpoint != url) newSession()
+        if (activeSession() == null) newSession()
+        val session = checkNotNull(activeSession())
+        val pending = session.copy(
+            endpoint = url,
             title = if (session.messages.isEmpty()) sessionTitle(trimmed) else session.title,
-            messages = session.messages + userMessage,
+            messages = session.messages + AiMessage(role = AiRole.USER, content = trimmed),
         )
-        upsert(withUser)
-        generate(withUser, trimmed)
+        generate(pending, config, session.historyFor(url), trimmed)
+        return true
     }
 
-    private fun generate(session: AiSession, userText: String) {
-        _uiState.update { it.copy(generating = true) }
-        generationJob = scope.launch {
-            val persona = _uiState.value.persona
-            val turns = _uiState.value.contextTurns
+    fun retry() {
+        if (uiState.value.generating) return
+        val original = activeSession() ?: return
+        val pending = original.retryTurn() ?: return
+        val config = visionStore.read()
+        if (!config.hasKey) { refreshConfig(); return }
+        if (pending.endpoint != config.url().toString()) return
+        val question = pending.messages.lastOrNull { it.role == AiRole.USER } ?: return
+        val history = pending.messages.dropLast(1)
+        generate(pending, config, history, question.content)
+    }
+
+    private fun generate(pending: AiSession, config: VisionSettings, history: List<AiMessage>, userText: String) {
+        replace(pending)
+        val requestId = pending.messages.last().id + java.util.UUID.randomUUID()
+        val persona = AiPersona.fromId(pending.personaId)
+        val turns = uiState.value.contextTurns
+        _uiState.update { it.copy(generating = true, activeRequestId = requestId) }
+        generationJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
-                val reply = AiChatClient.chat(visionStore, visionStore.read(), persona, session.messages, userText, turns)
-                val finished = session.copy(messages = session.messages + AiMessage(role = AiRole.ASSISTANT, content = reply))
-                upsert(finished)
-            } catch (_: CancellationException) {
-                // 用户点停止：不追加回复
-            } catch (_: Exception) {
-                val failed = session.copy(
-                    messages = session.messages + AiMessage(
-                        role = AiRole.ASSISTANT,
-                        content = "请求失败。请检查模型、地址与密钥后重试，或点下方按钮重发。",
-                        failed = true,
-                    ),
-                )
-                upsert(failed)
+                val message = try {
+                    val reply = AiChatClient.chat(visionStore, config, persona, history, userText, turns)
+                    AiMessage(role = AiRole.ASSISTANT, content = reply)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    AiMessage(role = AiRole.ASSISTANT, content = "未收到有效回复，请核对网络和 AI 设置。", failed = true)
+                }
+                if (uiState.value.activeRequestId == requestId && activeSession() == pending) {
+                    replace(pending.copy(messages = pending.messages + message))
+                }
             } finally {
-                _uiState.update { it.copy(generating = false) }
-                generationJob = null
+                if (uiState.value.activeRequestId == requestId) {
+                    _uiState.update { it.copy(generating = false, activeRequestId = null) }
+                    generationJob = null
+                }
             }
         }
+        generationJob?.start()
     }
 
-    /** 停止当前生成：取消网络请求，用户消息保留，助手侧不再追加。 */
     fun stop() {
+        _uiState.update { it.copy(generating = false, activeRequestId = null) }
         generationJob?.cancel()
         generationJob = null
-        _uiState.update { it.copy(generating = false) }
-    }
-
-    /** 重试：移除最近一条失败回复并重发它前面的用户消息。 */
-    fun retry() {
-        val session = activeSession() ?: return
-        if (_uiState.value.generating) return
-        val failedIndex = session.messages.indexOfLast { it.failed }
-        if (failedIndex < 0) return
-        val userMessage = session.messages.take(failedIndex).lastOrNull { it.role == AiRole.USER } ?: return
-        val cleaned = session.copy(messages = session.messages.take(failedIndex))
-        upsert(cleaned)
-        generate(cleaned, userMessage.content)
-    }
-
-    /** 连接测试：返回错误信息，成功返回 null。 */
-    suspend fun testConnection(): String? = try {
-        AiChatClient.test(visionStore, visionStore.read())
-        null
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        e.message ?: "连接失败"
     }
 
     private fun sessionTitle(text: String): String {

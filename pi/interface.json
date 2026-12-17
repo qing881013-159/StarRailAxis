@@ -2,7 +2,7 @@
   "interface_version": 2,
   "name": "StarRailAxis",
   "label": "星穹自动化",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "崩坏：星穹铁道设备端自动化。基础流程提供客户端选择并启动游戏；后续可按需添加用户截图任务。",
   "github": "https://github.com/qing881013-159/StarRailAxis",
   "controller": [

@@ -54,14 +54,16 @@ internal object VisionClient {
         VisionFrame(image, output.toByteArray())
     }
 
-    suspend fun request(store: VisionStore, settings: VisionSettings, prompt: String, frame: VisionFrame): VisionPlan =
+    suspend fun request(store: VisionStore, settings: VisionSettings, prompt: String, frame: VisionFrame,
+        limit: Int = 8, role: String = "任务助手"): VisionPlan =
         withContext(Dispatchers.IO) {
+            require(limit in 1..8)
             require(prompt.isNotBlank() && prompt.length <= 1000 && frame.jpeg.size in 1..2_097_152)
             val payload = buildJsonObject {
                 put("model", settings.model)
                 put("max_tokens", 800)
                 putJsonArray("messages") {
-                    add(buildJsonObject { put("role", "system"); put("content", VISION_INSTRUCTION) })
+                    add(buildJsonObject { put("role", "system"); put("content", "$role。$VISION_INSTRUCTION 本轮最多 $limit 步，按更严格的限制生成。") })
                     add(buildJsonObject {
                         put("role", "user")
                         putJsonArray("content") {
@@ -80,7 +82,7 @@ internal object VisionClient {
                 .header("Authorization", "Bearer ${store.token(settings)}")
                 .post(payload).build()
             val content = exchange(client.newCall(request))
-            parseReply(content)
+            parseReply(content).also { require(it.steps.size <= limit) }
         }
 
     private suspend fun exchange(call: Call): String = suspendCancellableCoroutine { continuation ->

@@ -47,7 +47,9 @@ internal object AiChatClient {
         require(userText.isNotBlank() && userText.length <= 4000)
         val turns = contextTurns.coerceIn(1, 20)
         // 每轮 = 一条用户 + 一条助手，取最近 turns 轮，只保留非失败条目
-        val recent = history.filterNot { it.failed }.takeLast(turns * 2)
+        val recent = history.zipWithNext().filter { (question, answer) ->
+            question.role == AiRole.USER && !question.failed && answer.role == AiRole.ASSISTANT && !answer.failed
+        }.takeLast(turns).flatMap { listOf(it.first, it.second) }
         return buildList {
             add("system" to persona.systemPrompt)
             recent.forEach { message ->
@@ -86,19 +88,33 @@ internal object AiChatClient {
     }
 
     /** 连接测试：用最小请求验证地址、模型与密钥可用。返回是否连通（异常由调用方捕获）。 */
-    suspend fun test(store: VisionStore, settings: VisionSettings): Boolean = withContext(Dispatchers.IO) {
+    suspend fun test(store: VisionStore, settings: VisionSettings, draftKey: String) = withContext(Dispatchers.IO) {
+        val url = settings.url()
+        val token = draftKey.ifEmpty {
+            val saved = store.read()
+            require(saved.hasKey && saved.url() == url)
+            store.token(saved)
+        }
+        require(token.length in 1..2048 && token.all { it in '!'..'~' })
         val payload = buildJsonObject {
             put("model", settings.model)
-            put("max_tokens", 1)
+            put("max_tokens", 24)
             putJsonArray("messages") {
                 add(buildJsonObject { put("role", "user"); put("content", "ping") })
             }
         }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-        val request = Request.Builder().url(settings.url())
-            .header("Authorization", "Bearer ${store.token(settings)}")
+        val request = Request.Builder().url(url)
+            .header("Authorization", "Bearer $token")
             .post(payload).build()
-        exchange(client.newCall(request))
-        true
+        validateProbe(exchange(client.newCall(request)))
+    }
+
+    internal fun validateProbe(body: String) {
+        val choice = Json.parseToJsonElement(body).jsonObject.getValue("choices").jsonArray.single().jsonObject
+        require(choice["finish_reason"] in listOf(JsonPrimitive("stop"), JsonPrimitive("length")))
+        val reply = choice.getValue("message").jsonObject
+        require(reply["role"] == JsonPrimitive("assistant"))
+        require(reply.getValue("content").jsonPrimitive.isString)
     }
 
     private suspend fun exchange(call: Call): String = suspendCancellableCoroutine { continuation ->
@@ -128,7 +144,7 @@ internal object AiChatClient {
         val message = choice.getValue("message").jsonObject
         require(message["role"] == JsonPrimitive("assistant"))
         val content = message.getValue("content").jsonPrimitive
-        require(content.isString)
+        require(content.isString && content.content.isNotBlank())
         return content.content
     }
 }

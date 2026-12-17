@@ -1,6 +1,14 @@
 package com.aliothmoon.maafw.ui.ai
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.AlertDialog
+import com.aliothmoon.maafw.ui.editor.EditorWorkspace
+import com.aliothmoon.maafw.ui.editor.VirtualCommand
+import com.aliothmoon.maafw.ai.AiStore
+import com.aliothmoon.maafw.ai.retryTurn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,9 +68,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aliothmoon.maafw.ai.AiPersona
 import com.aliothmoon.maafw.ai.AiRole
 import com.aliothmoon.maafw.ai.AiViewModel
+import com.aliothmoon.maafw.ai.AiChatClient
 import com.aliothmoon.maafw.vision.VisionStore
 import com.aliothmoon.maafw.vision.VisionSettings
-import com.aliothmoon.maafw.ui.components.MaaMarkdown
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,24 +79,31 @@ import org.koin.androidx.compose.koinViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiScreen(
+    workspace: EditorWorkspace,
+    visible: Boolean,
+    openEditor: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: AiViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     val active = state.sessions.firstOrNull { it.id == state.activeSessionId }
     val messages = active?.messages.orEmpty()
 
-    var input by remember { mutableStateOf("") }
+    var input by androidx.compose.runtime.saveable.rememberSaveable(active?.id) { mutableStateOf("") }
     var personaMenu by remember { mutableStateOf(false) }
     var sessionMenu by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
 
-    // 新消息到来时滚到底部
-    LaunchedEffect(messages.size) {
+    var destructive by remember(active?.id) { mutableStateOf("") }
+    val store = remember { VisionStore(context.applicationContext) }
+    var provider by remember { mutableStateOf(store.read()) }
+    LaunchedEffect(visible, settingsOpen) {
+        if (visible) { provider = store.read(); viewModel.refreshConfig() }
+    }
+    LaunchedEffect(active?.id, messages.lastOrNull()?.id) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
 
@@ -99,7 +114,7 @@ fun AiScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("AI 助手", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(active?.title ?: "AI 助手", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             "${state.persona.title} · ${state.persona.subtitle}",
                             style = MaterialTheme.typography.bodySmall,
@@ -141,7 +156,12 @@ fun AiScreen(
                         DropdownMenuItem(
                             text = { Text("清空当前对话") },
                             leadingIcon = { Icon(Icons.Filled.DeleteSweep, null) },
-                            onClick = { viewModel.clearActiveSession(); sessionMenu = false },
+                            enabled = messages.isNotEmpty(),
+                            onClick = { destructive = "清空"; sessionMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("删除当前对话") }, enabled = active != null,
+                            onClick = { destructive = "删除"; sessionMenu = false },
                         )
                         DropdownMenuItem(
                             text = { Text("AI 设置") },
@@ -165,18 +185,22 @@ fun AiScreen(
             )
         },
         bottomBar = {
-            ChatInputBar(
-                generating = state.generating,
-                needsConfig = state.needsConfig,
-                value = input,
-                onValueChange = { input = it },
-                onSend = {
-                    viewModel.send(input)
-                    input = ""
-                },
-                onStop = { viewModel.stop() },
-                onOpenSettings = { settingsOpen = true },
-            )
+            Column(Modifier.fillMaxWidth()) {
+                if (visible && !state.generating && !state.needsConfig) {
+                    val previous = messages.lastOrNull { it.role == AiRole.USER }?.content.orEmpty()
+                    val fallback = if (active?.endpoint == provider.url().toString()) previous else ""
+                    VirtualCommand(workspace, input.trim().ifEmpty { fallback }, state.persona, openEditor)
+                }
+                ChatInputBar(
+                    generating = state.generating,
+                    needsConfig = state.needsConfig,
+                    value = input,
+                    onValueChange = { input = it },
+                    onSend = { if (viewModel.send(input)) input = "" else settingsOpen = true },
+                    onStop = { viewModel.stop() },
+                    onOpenSettings = { settingsOpen = true },
+                )
+            }
         },
     ) { padding ->
         Column(
@@ -197,11 +221,12 @@ fun AiScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(messages) { message ->
+                    items(messages, key = { it.id }) { message ->
                         MessageBubble(
                             role = message.role,
                             content = message.content,
-                            failed = message.failed,
+                            failed = !state.generating && message.id == messages.lastOrNull()?.id &&
+                                active?.retryTurn() != null && provider.hasKey && active.endpoint == provider.url().toString(),
                             onRetry = { viewModel.retry() },
                         )
                     }
@@ -220,48 +245,28 @@ fun AiScreen(
         }
     }
 
+    if (destructive.isNotEmpty() && active != null) {
+        AlertDialog(onDismissRequest = { destructive = "" }, title = { Text("$destructive“${active.title}”？") },
+            text = { Text("当前请求会停止，对话内容无法恢复。") },
+            confirmButton = { TextButton(onClick = {
+                if (destructive == "删除") viewModel.deleteSession(active.id) else viewModel.clearActiveSession()
+                input = ""
+                destructive = ""
+            }) { Text(destructive) } },
+            dismissButton = { TextButton(onClick = { destructive = "" }) { Text("取消") } })
+    }
     if (settingsOpen) {
-        val store = remember { VisionStore(context.applicationContext) }
-        var settings by remember { mutableStateOf(store.read()) }
-        AiSettingsDialog(
-            settings = settings,
-            onSave = { config, secret ->
-                scope.launch {
-                    val ok = withContext(Dispatchers.IO) {
-                        runCatching {
-                            store.save(config, secret)
-                            true
-                        }.getOrElse { false }
-                    }
-                    if (ok) {
-                        settings = store.read()
-                        viewModel.refreshConfig()
-                    }
-                }
-            },
-            onClear = {
-                scope.launch {
-                    val ok = withContext(Dispatchers.IO) {
-                        runCatching { store.clear(); true }.getOrElse { false }
-                    }
-                    if (ok) {
-                        settings = store.read()
-                        viewModel.refreshConfig()
-                    }
-                }
-            },
-            contextTurns = state.contextTurns,
-            onContextTurnsChange = viewModel::setContextTurns,
-            onTestConnection = viewModel::testConnection,
-            onDismiss = { settingsOpen = false },
-        )
+        AiSettingsDialog(store, state.contextTurns, viewModel::setContextTurns) {
+            settingsOpen = false
+            viewModel.refreshConfig()
+        }
     }
 }
 
 @Composable
 private fun EmptyChat(persona: AiPersona, needsConfig: Boolean, onOpenSettings: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -270,8 +275,8 @@ private fun EmptyChat(persona: AiPersona, needsConfig: Boolean, onOpenSettings: 
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.size(12.dp))
         Text(
-            if (needsConfig) "首次使用请先配置 AI 服务，然后就可以和 ${persona.title} 对话、下达任务了。" 
-            else "和 ${persona.title} 聊聊吧。可以让我安排每日任务、清体力，或分析游戏画面。",
+            if (needsConfig) "首次使用请先配置 AI 服务，然后就可以和 ${persona.title} 对话、下达任务了。"
+            else "发送文字可规划每日与体力分配。要操作画面，请输入目标后点「虚拟屏指令」，逐轮确认。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -297,11 +302,9 @@ private fun MessageBubble(role: AiRole, content: String, failed: Boolean, onRetr
             color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
-                if (isUser) {
+                // 模型输出是纯文本；不自动加载链接、远程图片或本地文件。
+                androidx.compose.foundation.text.selection.SelectionContainer {
                     Text(content, style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    MaaMarkdown(text = content, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface)
                 }
                 if (failed) {
                     Spacer(Modifier.size(6.dp))
@@ -359,82 +362,88 @@ private fun ChatInputBar(
 }
 
 @Composable
-private fun AiSettingsDialog(
-    settings: VisionSettings,
-    onSave: (VisionSettings, String) -> Unit,
-    onClear: () -> Unit,
-    contextTurns: Int,
-    onContextTurnsChange: (Int) -> Unit,
-    onTestConnection: suspend () -> String?,
-    onDismiss: () -> Unit,
-) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
-    ) {
-        Surface(shape = RoundedCornerShape(20.dp)) {
-            Column(
-                modifier = Modifier.padding(20.dp).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text("AI 服务设置", style = MaterialTheme.typography.titleLarge)
-                Text("模型、地址与密钥与「AI 识图」共用；密钥经 Android Keystore 加密，变更地址须重新输入。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                var endpoint by remember(settings) { mutableStateOf(settings.endpoint) }
-                var model by remember(settings) { mutableStateOf(settings.model) }
-                var secret by remember { mutableStateOf("") }
-                var testing by remember { mutableStateOf(false) }
-                var testResult by remember { mutableStateOf<String?>(null) }
-                var tested by remember { mutableStateOf(false) }
-
-                OutlinedTextField(endpoint, { if (it.length <= 512) endpoint = it }, singleLine = true,
-                    label = { Text("完整 HTTPS Chat Completions 地址") })
-                OutlinedTextField(model, { if (it.length <= 128) model = it }, singleLine = true,
-                    label = { Text("模型") })
-                OutlinedTextField(secret, { if (it.length <= 2048) secret = it }, singleLine = true,
-                    label = { Text(if (settings.hasKey) "API Key（留空保留）" else "API Key") },
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("上下文轮数：$contextTurns", style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { onContextTurnsChange((contextTurns - 1).coerceAtLeast(1)) }) { Text("−") }
-                    TextButton(onClick = { onContextTurnsChange((contextTurns + 1).coerceAtMost(20)) }) { Text("+") }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        onSave(VisionSettings(endpoint.trim(), model.trim(), true), secret.trim())
-                        secret = ""
-                        onDismiss()
-                    }) { Text("保存") }
-                    val dialogScope = rememberCoroutineScope()
-                    OutlinedButton(onClick = {
-                        testing = true
-                        tested = false
-                        testResult = null
-                        dialogScope.launch {
-                            val err = onTestConnection()
-                            testing = false
-                            tested = true
-                            testResult = err
-                        }
-                    }, enabled = !testing) { Text(if (testing) "测试中…" else "测试连接") }
-                }
-                if (tested) {
-                    Text(if (testResult == null) "连接成功" else "连接失败：$testResult",
-                        color = if (testResult == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                if (settings.hasKey) {
-                    TextButton(onClick = onClear) {
-                        Icon(Icons.Filled.Close, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("清除配置与密钥")
+private fun AiSettingsDialog(store: VisionStore, contextTurns: Int, setTurns: (Int) -> Unit, close: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val chat = remember { AiStore(context) }
+    val saved = remember { store.read() }
+    val scope = rememberCoroutineScope()
+    var endpoint by remember { mutableStateOf(saved.endpoint) }
+    var model by remember { mutableStateOf(saved.model) }
+    var secret by remember { mutableStateOf("") }
+    var turns by remember { mutableStateOf(contextTurns) }
+    var limit by remember { mutableStateOf(chat.stepLimit) }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf("") }
+    var clearing by remember { mutableStateOf(false) }
+    fun submit(test: Boolean, clear: Boolean = false) {
+        if (busy) return
+        busy = true
+        val config = VisionSettings(endpoint.trim(), model.trim(), true)
+        val key = secret.trim()
+        result = if (test) "正在测试…" else "正在更新…"
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    when {
+                        clear -> store.clear()
+                        test -> AiChatClient.test(store, config, key)
+                        else -> store.save(config, key)
                     }
                 }
+                if (test) result = "连接成功，点击保存后生效。" else {
+                    if (!clear) { setTurns(turns); chat.stepLimit = limit }
+                    secret = ""
+                    close()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                result = when {
+                    clear -> "清除失败，请重试。"
+                    test -> "测试失败，请核对完整地址、模型、密钥和网络。"
+                    else -> "保存失败，请检查配置。更换地址须重新输入密钥。"
+                }
+            } finally { busy = false }
+        }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!busy) close() },
+        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
+        Surface(shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("AI 服务设置", style = MaterialTheme.typography.titleLarge)
+                Text("聊天和识图共用配置。密钥由 Android Keystore 加密；更换地址须重填，下次发送将新建对话。",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(endpoint, { if (it.length <= 512) { endpoint = it; result = "" } },
+                    enabled = !busy, singleLine = true, label = { Text("完整 HTTPS Chat Completions 地址") })
+                OutlinedTextField(model, { if (it.length <= 128) { model = it; result = "" } },
+                    enabled = !busy, singleLine = true, label = { Text("模型") })
+                OutlinedTextField(secret, { if (it.length <= 2048) { secret = it; result = "" } },
+                    enabled = !busy, singleLine = true, label = { Text(if (saved.hasKey) "API Key（原地址可留空）" else "API Key") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                Counter("上下文轮数", turns, 20, !busy) { turns = it }
+                Counter("每轮动作上限", limit, 8, !busy) { limit = it }
+                Text("每次外发截图均需确认；动作总时长最多 15 秒，执行超时 20 秒。", style = MaterialTheme.typography.bodySmall)
+                if (result.isNotBlank()) Text(result)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !busy, onClick = { submit(false) }) { Text("保存") }
+                    OutlinedButton(enabled = !busy, onClick = { submit(true) }) { Text("测试连接") }
+                }
+                if (saved.hasKey) TextButton(enabled = !busy, onClick = {
+                    if (clearing) submit(false, true) else clearing = true
+                }) { Text(if (clearing) "再次点击确认清除" else "清除配置和密钥") }
+                TextButton(enabled = !busy, onClick = close) { Text("取消") }
             }
         }
+    }
+}
+
+@Composable
+private fun Counter(label: String, value: Int, max: Int, enabled: Boolean, update: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("$label：$value", Modifier.weight(1f))
+        TextButton(enabled = enabled && value > 1, onClick = { update(value - 1) }) { Text("−") }
+        TextButton(enabled = enabled && value < max, onClick = { update(value + 1) }) { Text("+") }
     }
 }

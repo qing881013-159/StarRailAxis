@@ -44,6 +44,10 @@ class AiStore(context: Context) {
             .apply()
     }
 
+    var stepLimit: Int
+        get() = prefs.getInt("step_limit", 8).coerceIn(1, 8)
+        set(value) { prefs.edit().putInt("step_limit", value.coerceIn(1, 8)).apply() }
+
     fun readActiveSessionId(): String? = prefs.getString(KEY_ACTIVE, null)
 
     fun saveActiveSessionId(id: String?) {

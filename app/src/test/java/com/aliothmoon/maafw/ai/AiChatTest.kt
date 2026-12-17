@@ -61,4 +61,25 @@ class AiChatTest {
         assertEquals(AiPersona.MARCH_7, AiPersona.fromId("march7"))
         assertEquals(AiPersona.DAN_HENG, AiPersona.fromId("unknown"))
     }
+
+    @Test fun retryCannotEraseLaterRepliesOrReplayFailedContext() {
+        val u = AiMessage(role = AiRole.USER, content = "旧问题")
+        val failed = AiMessage(role = AiRole.ASSISTANT, content = "出错", failed = true)
+        val next = AiMessage(role = AiRole.USER, content = "新问题")
+        val reply = AiMessage(role = AiRole.ASSISTANT, content = "有效回复")
+        val session = AiSession(messages = listOf(u, failed), endpoint = "https://a.example/")
+        assertEquals(listOf(u), session.retryTurn()?.messages)
+        assertTrue(session.historyFor("https://b.example/").isEmpty())
+        val done = session.copy(messages = session.messages + next + reply)
+        assertEquals(null, done.retryTurn())
+        val prompt = AiChatClient.buildMessages(AiPersona.MARCH_7, done.messages, "继续", 5)
+        assertEquals(listOf("新问题", "有效回复", "继续"), prompt.drop(1).map { it.second })
+    }
+
+    @Test fun testConnectionRequiresAnAssistantResponseNotJustHttpSuccess() {
+        AiChatClient.validateProbe("""{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"pong"}}]}""")
+        for (bad in listOf("{}", "<html>ok</html>", """{"choices":[]}""")) {
+            assertTrue(runCatching { AiChatClient.validateProbe(bad) }.isFailure)
+        }
+    }
 }

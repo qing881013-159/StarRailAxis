@@ -299,6 +299,7 @@ fun AppRoot(
         // 首帧 backStackEntry 还没就绪，那时必然停在 startDestination
         val currentRoute = navBackStackEntry?.destination?.route
         val onSubPage = currentRoute != null && currentRoute !in Routes.mainTabs
+        val editorWorkspace = remember { com.aliothmoon.maafw.ui.editor.EditorWorkspace() }
         val pagerState = rememberPagerState(pageCount = { TopDestination.entries.size })
         val scope = rememberCoroutineScope()
         var diagnosticsDialog by remember { mutableStateOf<List<Diagnostic>?>(null) }
@@ -602,9 +603,13 @@ fun AppRoot(
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    TopDestination.Editor -> UserTaskEditorScreen(modifier = Modifier.fillMaxSize())
+                    TopDestination.Editor -> UserTaskEditorScreen(modifier = Modifier.fillMaxSize(), workspace = editorWorkspace)
 
-                    TopDestination.Ai -> AiScreen(modifier = Modifier.fillMaxSize())
+                    TopDestination.Ai -> AiScreen(
+                        modifier = Modifier.fillMaxSize(), workspace = editorWorkspace,
+                        visible = pagerState.settledPage == page && !onSubPage,
+                        openEditor = { scope.launch { pagerState.animateScrollToPage(TopDestination.Editor.ordinal) } },
+                    )
 
                     TopDestination.Settings -> SettingsScreen(
                         state = state,

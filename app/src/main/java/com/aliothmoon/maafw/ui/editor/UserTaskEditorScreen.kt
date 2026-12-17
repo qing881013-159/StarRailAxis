@@ -113,7 +113,7 @@ private const val EDIT_SESSION_MS = 6L * 60 * 60 * 1000
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
+fun UserTaskEditorScreen(modifier: Modifier = Modifier, workspace: EditorWorkspace = remember { EditorWorkspace() }) {
     val runnerPort = koinInject<RunnerPort>()
     val previewPort = koinInject<PreviewPort>()
     val servicePort = koinInject<PrivilegedServicePort>()
@@ -121,10 +121,10 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
     val installer = koinInject<PiInstaller>()
     val userTaskRunner = koinInject<UserTaskRunner>()
     val scope = rememberCoroutineScope()
-    val store = remember { UserTaskStore() }
+    val store = workspace.store
 
-    var data by remember { mutableStateOf(UserTaskData()) }
-    var selectedTaskId by remember { mutableStateOf<String?>(null) }
+    var data by workspace.data
+    var selectedTaskId by workspace.selectedTaskId
     var message by remember { mutableStateOf("") }
     var screenshot by remember { mutableStateOf<File?>(null) }
     var showCrop by remember { mutableStateOf(false) }
@@ -134,7 +134,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
     var swipeContact by remember { mutableStateOf(-1) }
     var swipeStartNorm by remember { mutableStateOf<Offset?>(null) }
     var swipeStartAt by remember { mutableStateOf(0L) }
-    var editorOwner by remember { mutableStateOf<Triple<String, String?, String>?>(null) }
+    var editorOwner by workspace.owner
 
     val runnerState by runnerPort.state.collectAsStateWithLifecycle()
     val runMode by settings.runMode.collectAsStateWithLifecycle()
@@ -146,10 +146,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier) {
     val resolution = resolutionPreset.resolution
     val busy = runnerState.phase.isBusy
 
-    LaunchedEffect(Unit) {
-        data = store.load()
-        selectedTaskId = data.tasks.firstOrNull()?.id
-    }
+    LaunchedEffect(workspace) { workspace.loadOnce() }
 
     LaunchedEffect(busy) {
         if (!busy) {
