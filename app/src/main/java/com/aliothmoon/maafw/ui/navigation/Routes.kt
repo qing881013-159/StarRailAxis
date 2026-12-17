@@ -10,10 +10,11 @@ object Routes {
     const val HOME = "home"
     const val TASKS = "tasks"
     const val SCHEDULE = "schedule"
+    const val AI = "ai"
     const val SETTINGS = "settings"
 
     /** 主 tab 路由集合，用来判断当前是否停在主界面 */
-    val mainTabs: Set<String> = setOf(HOME, TASKS, SCHEDULE, SETTINGS)
+    val mainTabs: Set<String> = setOf(HOME, TASKS, SCHEDULE, AI, SETTINGS)
 
     /** 定时编辑；strategyId 取 "new" 表示新建，省略也按新建处理 */
     const val SCHEDULE_EDIT_NEW = "schedule_edit?strategyId=new"

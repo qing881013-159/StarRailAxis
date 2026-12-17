@@ -185,6 +185,13 @@ open class FakePrivilegedService : RemoteService {
 
     override fun captureFrameJpeg(quality: Int): ByteArray? = frameJpeg
 
+    var editorDisplayResult: Int = -1
+    var editorTouchResult: Boolean = true
+
+    override fun editorDisplay(target: String?): Int = editorDisplayResult
+
+    override fun editorTouch(target: String?, displayId: Int, action: Int, x: Int, y: Int): Boolean = editorTouchResult
+
     override fun setDisplayPowerSync(on: Boolean): Boolean {
         displayPowerSyncCalls += on
         return displayPowerSyncResult

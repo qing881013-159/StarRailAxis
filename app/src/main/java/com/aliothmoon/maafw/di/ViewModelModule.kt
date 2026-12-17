@@ -1,5 +1,6 @@
 package com.aliothmoon.maafw.di
 
+import com.aliothmoon.maafw.ai.AiViewModel
 import com.aliothmoon.maafw.log.AppLogDetailViewModel
 import com.aliothmoon.maafw.log.AppLogViewModel
 import com.aliothmoon.maafw.log.RunLogArchiveViewModel
@@ -39,6 +40,8 @@ val viewModelModule = module {
     viewModelOf(::ScheduleViewModel)
     viewModelOf(::ScheduleWakeUnlockViewModel)
     viewModelOf(::ScheduleAppBlacklistViewModel)
+
+    viewModel { AiViewModel(androidContext()) }
 
     viewModel {
         SettingsViewModel(
