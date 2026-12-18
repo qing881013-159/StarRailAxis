@@ -21,6 +21,8 @@ data class RunPlan(
     val piEnv: Map<String, String> = emptyMap(),
     /** 勾着但这一轮跑不了、被跳过的任务，只进运行日志 */
     val skippedTasks: List<SkippedTask> = emptyList(),
+    /** Fail closed if this plan must not be submitted against the primary display. */
+    val backgroundOnly: Boolean = false,
 )
 
 data class SkippedTask(val label: String, val reason: UiText)

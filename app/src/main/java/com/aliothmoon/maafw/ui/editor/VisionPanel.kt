@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,6 +39,8 @@ import com.aliothmoon.maafw.vision.VisionFrame
 import com.aliothmoon.maafw.vision.VisionPlan
 import com.aliothmoon.maafw.vision.VisionSettings
 import com.aliothmoon.maafw.vision.VisionStore
+import com.aliothmoon.maafw.ui.components.MaaButton
+import com.aliothmoon.maafw.ui.components.MaaOutlinedButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,7 +62,7 @@ internal fun VisionPanel(
     targetLabel: String = "",
 ) {
     var open by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }) { Text(if (persona == null) "AI 识图" else "虚拟屏指令 · 截图预览") }
+    MaaOutlinedButton(onClick = { open = true }) { Text(if (persona == null) "AI 识图" else "虚拟屏指令 · 截图预览") }
     if (!open) return
     val context = LocalContext.current.applicationContext
     val store = remember { VisionStore(context) }
@@ -139,7 +139,7 @@ internal fun VisionPanel(
                     OutlinedTextField(prompt, { if (it.length <= 1000) prompt = it },
                         label = { Text("目标（最多 1000 字符）") }, modifier = Modifier.fillMaxWidth())
                     if (!enabled) Text("请先启动虚拟屏并选择任务")
-                    Button(enabled = enabled && prompt.isNotBlank(), onClick = {
+                    MaaButton(enabled = enabled && prompt.isNotBlank(), onClick = {
                         runAction("本地截图中…", "截图失败，请检查虚拟屏和图片大小") {
                             frame = VisionClient.prepare(checkNotNull(capture()))
                             status = ""
@@ -151,7 +151,7 @@ internal fun VisionPanel(
                     Text("将向以下服务发送上方整张截图和目标，仅限本次。请确认不含隐私、账号或支付信息。")
                     Text(settings.url().toString())
                     Text("模型：${settings.model}\n目标：$prompt")
-                    Button(enabled = enabled, onClick = {
+                    MaaButton(enabled = enabled, onClick = {
                         frame = null
                         runAction("正在识图…", "请求失败或没有合规步骤，请检查配置、目标与截图") {
                             check(store.read() == settings)
@@ -163,7 +163,7 @@ internal fun VisionPanel(
                 } else if (plan != null && idle) {
                     Text("动作预览 · 坐标从左上角起，范围 0–1。模型可能误判，请核对当前画面，勿执行涉及支付、授权等敏感操作。")
                     plan.steps.forEachIndexed { index, step -> Text("${index + 1}. ${step.describe()}") }
-                    Button(enabled = enabled, onClick = {
+                    MaaButton(enabled = enabled, onClick = {
                         preview = null
                         try {
                             onSave(plan.steps)
@@ -172,7 +172,7 @@ internal fun VisionPanel(
                             status = "任务已变更或写入失败，请重新检查。"
                         }
                     }) { Text("确认保存到任务（不执行）") }
-                    OutlinedButton(enabled = enabled, onClick = {
+                    MaaOutlinedButton(enabled = enabled, onClick = {
                         preview = null
                         runAction("正在执行本轮动作…", "执行中断，请检查当前画面") {
                             withTimeout(20_000) {
@@ -217,7 +217,7 @@ private fun VisionConfig(settings: VisionSettings, idle: Boolean, save: (VisionS
         singleLine = true, label = { Text(if (settings.hasKey) "API Key（留空保留）" else "API Key") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         visualTransformation = PasswordVisualTransformation())
-    Button(enabled = idle, onClick = {
+    MaaButton(enabled = idle, onClick = {
         save(VisionSettings(endpoint.trim(), model.trim(), true), secret.trim())
         secret = ""
     }) { Text("保存配置") }

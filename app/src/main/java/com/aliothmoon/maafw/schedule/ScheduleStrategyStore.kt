@@ -64,6 +64,12 @@ class ScheduleStrategyStore(private val context: Context) {
 
     suspend fun add(strategy: ScheduleStrategy) = mutate { it + strategy }
 
+    suspend fun addIfAbsent(strategy: ScheduleStrategy): Boolean {
+        var added = false
+        mutate { current -> if (current.any { it.id == strategy.id }) current else { added = true; current + strategy } }
+        return added
+    }
+
     /** 导入 MXU 配置时一次追加多条 */
     suspend fun addAll(strategies: List<ScheduleStrategy>) = mutate { it + strategies }
 

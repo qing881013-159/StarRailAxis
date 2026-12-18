@@ -24,6 +24,10 @@ internal data class VisionSettings(val endpoint: String, val model: String, val 
 }
 
 internal class VisionStore(context: Context) {
+    private val aiStore = com.aliothmoon.maafw.ai.AiStore(context)
+
+    fun consumeRequest() = aiStore.consumeRequest()
+
     private val prefs = context.getSharedPreferences("vision_api", Context.MODE_PRIVATE)
 
     fun read() = VisionSettings(

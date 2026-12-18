@@ -42,6 +42,8 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
@@ -70,6 +72,8 @@ class MaaFrameworkRunnerPort(
     private val textInputSink: () -> ITextInputSink,
 ) : RunnerPort {
 
+    // Serializes claiming a new run against dispatching a stop for the previous one.
+    private val ownershipGate = Mutex()
     private val _state = MutableStateFlow(RunnerState())
     override val state: StateFlow<RunnerState> = _state.asStateFlow()
 
@@ -299,10 +303,7 @@ class MaaFrameworkRunnerPort(
     }
 
     override suspend fun start(plan: RunPlan, executionId: String): RunnerCommandResult {
-        if (_state.value.phase.isBusy) {
-            return RunnerCommandResult.Rejected(uiTextOf(R.string.msg_reject_already_running))
-        }
-        _state.value = RunnerState(
+        val preparing = RunnerState(
             phase = RunnerPhase.Preparing,
             activeExecution = ActiveExecution(
                 executionId = executionId,
@@ -315,6 +316,12 @@ class MaaFrameworkRunnerPort(
             ),
             latestResult = null,
         )
+        ownershipGate.withLock {
+            val current = _state.value
+            if (current.phase.isBusy || !_state.compareAndSet(current, preparing)) {
+                return RunnerCommandResult.Rejected(uiTextOf(R.string.msg_reject_already_running))
+            }
+        }
 
         return withContext(MaaDispatchers.IO) {
             try {
@@ -326,7 +333,7 @@ class MaaFrameworkRunnerPort(
                 // Stop 可能在 Preparing 窗口里已经把 phase 打成 Stopping，甚至 onFinished 已收回 Idle
                 // 无条件写成 Running 会把停止意图丢掉，任务继续跑到结束
                 val accepted = _state.updateAndGet { current ->
-                    if (current.phase == RunnerPhase.Preparing) {
+                    if (current.phase == RunnerPhase.Preparing && current.activeExecution?.executionId == executionId) {
                         current.copy(phase = RunnerPhase.Running)
                     } else {
                         current
@@ -360,15 +367,25 @@ class MaaFrameworkRunnerPort(
         }
     }
 
-    override suspend fun stop(): RunnerCommandResult {
-        val phase = _state.value.phase
-        if (!phase.isBusy) {
-            // 幂等：没在跑也算受理，UI 不必先查状态
-            return RunnerCommandResult.Accepted
+    override suspend fun stop(): RunnerCommandResult = requestStop(null) ?: RunnerCommandResult.Accepted
+
+    override suspend fun stopExecution(executionId: String): Boolean =
+        requestStop(executionId) is RunnerCommandResult.Accepted
+
+    private suspend fun requestStop(executionId: String?): RunnerCommandResult? = ownershipGate.withLock {
+        val current = _state.value
+        if (!current.phase.isBusy || (executionId != null && current.activeExecution?.executionId != executionId)) {
+            return@withLock null
         }
-        _state.update { it.copy(phase = RunnerPhase.Stopping) }
-        return withContext(MaaDispatchers.IO) {
-            runCatching { servicePort.serviceOrNull()?.stopRun() }
+        val stopping = _state.updateAndGet { state ->
+            if (state.phase.isBusy && state.activeExecution?.executionId == current.activeExecution?.executionId) {
+                state.copy(phase = RunnerPhase.Stopping)
+            } else state
+        }
+        if (stopping.phase != RunnerPhase.Stopping || stopping.activeExecution != null &&
+            stopping.activeExecution.executionId != current.activeExecution?.executionId) return@withLock null
+        withContext(MaaDispatchers.IO) {
+            runCatching { servicePort.serviceOrNull()?.let { service -> service.bounded("stopRun") { it.stopRun() } } }
                 .fold(
                     onSuccess = { RunnerCommandResult.Accepted },
                     onFailure = {
@@ -429,6 +446,9 @@ class MaaFrameworkRunnerPort(
         runCatching { service.setTextInputSink(textInputSink()) }
             .onFailure { Timber.w(it, "setTextInputSink failed") }
         val mode = runMode()
+        if (plan.backgroundOnly && mode != RunMode.BACKGROUND) {
+            return uiTextOf(R.string.msg_reject_switch_display_mode, mode)
+        }
         if (!service.bounded("setVirtualDisplayMode") { it.setVirtualDisplayMode(mode.displayMode) }) {
             return uiTextOf(R.string.msg_reject_switch_display_mode, mode)
         }

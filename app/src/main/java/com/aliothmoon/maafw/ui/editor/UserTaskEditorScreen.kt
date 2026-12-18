@@ -34,14 +34,12 @@ import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
@@ -69,6 +67,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.aliothmoon.maafw.ui.components.MaaButton
+import com.aliothmoon.maafw.ui.components.MaaOutlinedButton
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -337,7 +337,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier, workspace: EditorWorkspa
         Text("在虚拟屏中打开游戏，全屏预览后截图选区生成模板，再编排识别点击、等待和滑动步骤。")
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { startEditSession() }, enabled = !busy) { Text("启动虚拟屏") }
+            MaaButton(onClick = { startEditSession() }, enabled = !busy) { Text("启动虚拟屏") }
             val owner = editorOwner
             val active = owner != null && selected != null && owner.second == selected.id &&
                 owner.third == selected.packageName && owner.first == runnerState.activeExecution?.executionId &&
@@ -354,9 +354,9 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier, workspace: EditorWorkspa
                     message = "已添加 ${steps.size} 个 AI 步骤，可在下方调整顺序和条件"
                 }, execute = { checkNotNull(session).execute(it) })
             }
-            OutlinedButton(onClick = { stopRun() }, enabled = busy) { Text("停止") }
-            OutlinedButton(onClick = { capture() }, enabled = busy && selected != null) { Text("截图选区") }
-            OutlinedButton(onClick = { fullscreen = true }, enabled = busy) { Text("全屏虚拟屏") }
+            MaaOutlinedButton(onClick = { stopRun() }, enabled = busy) { Text("停止") }
+            MaaOutlinedButton(onClick = { capture() }, enabled = busy && selected != null) { Text("截图选区") }
+            MaaOutlinedButton(onClick = { fullscreen = true }, enabled = busy) { Text("全屏虚拟屏") }
         }
         if (message.isNotBlank()) Text(message, modifier = Modifier.padding(top = 6.dp))
         if (userTaskStatus.isNotBlank()) Text(userTaskStatus, modifier = Modifier.padding(top = 4.dp))
@@ -384,7 +384,7 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier, workspace: EditorWorkspa
             data.tasks.forEach { task ->
                 FilterChip(selected = task.id == selectedTaskId, onClick = { selectedTaskId = task.id }, label = { Text(task.name) })
             }
-            OutlinedButton(onClick = { newTask() }) { Text("＋ 新建") }
+            MaaOutlinedButton(onClick = { newTask() }) { Text("＋ 新建") }
         }
 
         if (selected == null) {
@@ -430,14 +430,14 @@ fun UserTaskEditorScreen(modifier: Modifier = Modifier, workspace: EditorWorkspa
                 )
             }
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { addWait() }) { Text("添加等待") }
-                OutlinedButton(onClick = { recordingSwipe = true; fullscreen = true }, enabled = busy) { Text("录制点击或滑动") }
-                OutlinedButton(onClick = { capture() }, enabled = busy) { Text("截图并添加点击") }
+                MaaOutlinedButton(onClick = { addWait() }) { Text("添加等待") }
+                MaaOutlinedButton(onClick = { recordingSwipe = true; fullscreen = true }, enabled = busy) { Text("录制点击或滑动") }
+                MaaOutlinedButton(onClick = { capture() }, enabled = busy) { Text("截图并添加点击") }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { store.save(data); message = "已保存" }) { Text("保存") }
-                Button(onClick = { runTask(selected) }, enabled = !busy) { Text("运行任务") }
+                MaaButton(onClick = { store.save(data); message = "已保存" }) { Text("保存") }
+                MaaButton(onClick = { runTask(selected) }, enabled = !busy) { Text("运行任务") }
             }
         }
 
@@ -607,7 +607,7 @@ private fun CropDialog(
     fun CropButtons() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onDismiss) { Text("取消") }
-            Button(enabled = cropState.cropRect.width > 0f && cropState.cropRect.height > 0f, onClick = { save() }) { Text("保存模板") }
+            MaaButton(enabled = cropState.cropRect.width > 0f && cropState.cropRect.height > 0f, onClick = { save() }) { Text("保存模板") }
         }
     }
 

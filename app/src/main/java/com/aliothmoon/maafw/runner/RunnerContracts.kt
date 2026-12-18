@@ -13,6 +13,9 @@ interface RunnerPort {
     /** [executionId] 由编排层先生成：会话日志在 start 之前就要按它开文件 */
     suspend fun start(plan: RunPlan, executionId: String): RunnerCommandResult
     suspend fun stop(): RunnerCommandResult
+
+    /** Scoped cancellation. Implementations without an ownership gate must not issue a global stop. */
+    suspend fun stopExecution(executionId: String): Boolean = false
 }
 
 /** 轮次与任务名在收到回调时冻下：日志异步消费，那时 state 可能已进下一个任务甚至下一轮 */

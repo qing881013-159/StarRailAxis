@@ -2,11 +2,153 @@
   "StartGame": {
     "action": "StartApp",
     "package": "com.miHoYo.hkrpg",
-    "next": ["WaitGameLoad"]
+    "timeout": 300000,
+    "next": ["ClickEnterText", "ClickCloudStartText"]
   },
-  "WaitGameLoad": {
-    "recognition": "DirectHit",
+  "ClickEnterText": {
+    "recognition": "OCR",
+    "expected": ["点击进入", "Tap to Enter"],
+    "roi": [380, 600, 520, 110],
+    "threshold": 0.3,
+    "action": "Click",
+    "next": []
+  },
+  "ClickCloudStartText": {
+    "recognition": "OCR",
+    "expected": ["开始游戏", "Start Game"],
+    "roi": [780, 540, 480, 180],
+    "threshold": 0.3,
+    "action": "Click",
+    "timeout": 300000,
+    "next": ["ClickEnterText"]
+  },
+
+  "Test": {
+    "timeout": 180000,
+    "next": ["WaitInGame"]
+  },
+  "WaitInGame": {
+    "recognition": "OCR",
+    "expected": ["UID"],
+    "roi": [70, 665, 200, 50],
+    "threshold": 0.3,
     "action": "DoNothing",
-    "post_delay": 10000
+    "post_delay": 800,
+    "next": ["ClickGuideIcon"]
+  },
+  "ClickGuideIcon": {
+    "action": "Click",
+    "target": [913, 14, 44, 44],
+    "timeout": 15000,
+    "next": ["WaitGuidePage"]
+  },
+  "WaitGuidePage": {
+    "recognition": "OCR",
+    "expected": ["每日实训", "星际和平指南", "生存索引"],
+    "roi": [100, 0, 360, 80],
+    "threshold": 0.3,
+    "action": "DoNothing",
+    "post_delay": 800,
+    "next": ["ClickSecondTab"]
+  },
+  "ClickSecondTab": {
+    "action": "Click",
+    "target": [258, 94, 42, 40],
+    "timeout": 4000,
+    "next": ["ClickHistoryEcho"],
+    "on_error": ["ScrollList_1"]
+  },
+  "ScrollList_1": {
+    "action": "Swipe",
+    "begin": [280, 500],
+    "end": [280, 250],
+    "duration": 400,
+    "post_delay": 500,
+    "timeout": 3000,
+    "next": ["ClickHistoryEcho"],
+    "on_error": ["ScrollList_2"]
+  },
+  "ScrollList_2": {
+    "action": "Swipe",
+    "begin": [280, 500],
+    "end": [280, 250],
+    "duration": 400,
+    "post_delay": 500,
+    "timeout": 3000,
+    "next": ["ClickHistoryEcho"],
+    "on_error": ["ScrollList_3"]
+  },
+  "ScrollList_3": {
+    "action": "Swipe",
+    "begin": [280, 500],
+    "end": [280, 250],
+    "duration": 400,
+    "post_delay": 500,
+    "timeout": 3000,
+    "next": ["ClickHistoryEcho"],
+    "on_error": []
+  },
+  "ClickHistoryEcho": {
+    "recognition": "OCR",
+    "expected": ["历战余响"],
+    "roi": [110, 150, 340, 470],
+    "threshold": 0.3,
+    "action": "Click",
+    "timeout": 10000,
+    "next": ["ClickColdEnter"]
+  },
+  "ClickColdEnter": {
+    "recognition": "OCR",
+    "expected": ["寒潮的落幕"],
+    "roi": [540, 210, 620, 170],
+    "threshold": 0.3,
+    "action": "Click",
+    "target_offset": [472, 74, 0, 0],
+    "target_method": "Center",
+    "timeout": 15000,
+    "next": ["VerifyColdTitle"],
+    "on_error": ["ClickCloseWrong"]
+  },
+  "VerifyColdTitle": {
+    "recognition": "OCR",
+    "expected": ["寒潮的落幕.*历战余响"],
+    "roi": [580, 50, 620, 120],
+    "threshold": 0.3,
+    "action": "DoNothing",
+    "timeout": 8000,
+    "next": ["ClickChallenge"]
+  },
+  "ClickChallenge": {
+    "recognition": "OCR",
+    "expected": ["^挑战$"],
+    "replace": [["\\s+", ""]],
+    "roi": [880, 620, 330, 90],
+    "threshold": 0.3,
+    "action": "Click",
+    "timeout": 30000,
+    "next": ["ConfirmExhausted", "ClickStartTeam"]
+  },
+  "ConfirmExhausted": {
+    "recognition": "OCR",
+    "expected": ["确认"],
+    "roi": [740, 420, 200, 100],
+    "threshold": 0.3,
+    "action": "Click",
+    "post_delay": 500,
+    "timeout": 60000,
+    "next": ["ClickStartTeam"]
+  },
+  "ClickStartTeam": {
+    "recognition": "OCR",
+    "expected": ["开始挑战"],
+    "roi": [930, 620, 300, 90],
+    "threshold": 0.3,
+    "action": "Click",
+    "next": []
+  },
+  "ClickCloseWrong": {
+    "action": "Click",
+    "target": [1140, 22, 30, 30],
+    "next": []
   }
 }

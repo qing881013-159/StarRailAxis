@@ -81,6 +81,7 @@ internal object VisionClient {
             val request = Request.Builder().url(settings.url())
                 .header("Authorization", "Bearer ${store.token(settings)}")
                 .post(payload).build()
+            store.consumeRequest()
             val content = exchange(client.newCall(request))
             parseReply(content).also { require(it.steps.size <= limit) }
         }

@@ -8,6 +8,8 @@ import androidx.compose.material3.AlertDialog
 import com.aliothmoon.maafw.ui.editor.EditorWorkspace
 import com.aliothmoon.maafw.ui.editor.VirtualCommand
 import com.aliothmoon.maafw.ai.AiStore
+import com.aliothmoon.maafw.ai.AiMemoryStore
+import com.aliothmoon.maafw.ai.AiModelsApi
 import com.aliothmoon.maafw.ai.retryTurn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,9 +37,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,6 +64,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aliothmoon.maafw.ui.components.MaaButton
+import com.aliothmoon.maafw.ui.components.MaaOutlinedButton
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aliothmoon.maafw.ai.AiPersona
 import com.aliothmoon.maafw.ai.AiRole
@@ -88,6 +90,7 @@ fun AiScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val active = state.sessions.firstOrNull { it.id == state.activeSessionId }
     val messages = active?.messages.orEmpty()
@@ -95,11 +98,24 @@ fun AiScreen(
     var input by androidx.compose.runtime.saveable.rememberSaveable(active?.id) { mutableStateOf("") }
     var personaMenu by remember { mutableStateOf(false) }
     var sessionMenu by remember { mutableStateOf(false) }
+    var modelsMenu by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var memoryDialog by remember { mutableStateOf(false) }
+    var agentInstruction by remember { mutableStateOf<String?>(null) }
+    if (visible) agentInstruction?.let { instruction ->
+        AgentWorkbench(workspace, instruction) { agentInstruction = null }
+    }
 
     var destructive by remember(active?.id) { mutableStateOf("") }
     val store = remember { VisionStore(context.applicationContext) }
     var provider by remember { mutableStateOf(store.read()) }
+    if (memoryDialog) {
+        val memory = remember(provider.endpoint) { AiMemoryStore(context, provider.url().toString()) }
+        AgentMemoryDialog(memory) { memoryDialog = false }
+    }
+    var discoveredModels by remember(provider.endpoint, provider.hasKey) { mutableStateOf<List<String>>(emptyList()) }
+    var modelStatus by remember(provider.endpoint, provider.hasKey) { mutableStateOf("") }
+    var modelBusy by remember { mutableStateOf(false) }
     LaunchedEffect(visible, settingsOpen) {
         if (visible) { provider = store.read(); viewModel.refreshConfig() }
     }
@@ -144,6 +160,35 @@ fun AiScreen(
                         }
                     }
                     // 会话与设置菜单
+                    IconButton(onClick = {
+                        if (!provider.hasKey) { modelStatus = "请先配置 API Key" }
+                        else if (!modelBusy) {
+                            modelBusy = true; modelStatus = "正在读取模型列表…"
+                            scope.launch {
+                                try {
+                                    val snapshot = provider
+                                    val ids = AiModelsApi.discover(store, snapshot)
+                                    if (provider != snapshot || store.read() != snapshot) return@launch
+                                    discoveredModels = ids
+                                    modelsMenu = true
+                                    modelStatus = "读取到 ${ids.size} 个模型"
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: com.aliothmoon.maafw.ai.AiRequestLimitReached) { modelStatus = e.message.orEmpty() }
+                                catch (_: Exception) { modelStatus = "无法读取模型列表，可在设置中手动填写。" }
+                                finally { modelBusy = false }
+                            }
+                        } else modelsMenu = true
+                    }) { Icon(Icons.Filled.Refresh, contentDescription = "自动识别模型") }
+                    DropdownMenu(expanded = modelsMenu, onDismissRequest = { modelsMenu = false }) {
+                        discoveredModels.forEach { id -> DropdownMenuItem(text = { Text(id) }, onClick = {
+                            val draft = com.aliothmoon.maafw.vision.VisionSettings(provider.endpoint, id, provider.hasKey)
+                            scope.launch { runCatching { withContext(Dispatchers.IO) { store.save(draft, "") }; provider = store.read(); viewModel.refreshConfig(); modelStatus = "模型已切换" }
+                                .onFailure { modelStatus = "切换失败：请确认服务密钥仍属于此地址。" } }
+                            modelsMenu = false
+                        }) }
+                    }
+                    if (modelStatus.isNotBlank()) Text(modelStatus, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     IconButton(onClick = { sessionMenu = true }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = "会话与设置")
                     }
@@ -163,6 +208,10 @@ fun AiScreen(
                             text = { Text("删除当前对话") }, enabled = active != null,
                             onClick = { destructive = "删除"; sessionMenu = false },
                         )
+                        DropdownMenuItem(text = { Text("Agent 授权") },
+                            onClick = { sessionMenu = false; agentInstruction = "" })
+                        DropdownMenuItem(text = { Text("Agent 记忆") },
+                            onClick = { sessionMenu = false; memoryDialog = true })
                         DropdownMenuItem(
                             text = { Text("AI 设置") },
                             leadingIcon = { Icon(Icons.Filled.Settings, null) },
@@ -189,6 +238,12 @@ fun AiScreen(
                 if (visible && !state.generating && !state.needsConfig) {
                     val previous = messages.lastOrNull { it.role == AiRole.USER }?.content.orEmpty()
                     val fallback = if (active?.endpoint == provider.url().toString()) previous else ""
+                    TextButton(enabled = input.isNotBlank(), onClick = { agentInstruction = input.trim() }) { Text("交给 Agent") }
+                    TextButton(enabled = input.isNotBlank() && input.length <= 240, onClick = {
+                        val memory = AiMemoryStore(context, provider.url().toString())
+                        val accepted = memory.remember(input.removePrefix("记住：").removePrefix("记住 "))
+                        if (accepted) input = ""
+                    }) { Text("记住这条") }
                     VirtualCommand(workspace, input.trim().ifEmpty { fallback }, state.persona, openEditor)
                 }
                 ChatInputBar(
@@ -208,6 +263,7 @@ fun AiScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
+            state.notice?.takeIf(String::isNotBlank)?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error) }
             if (state.sessions.isEmpty() || messages.isEmpty()) {
                 EmptyChat(
                     persona = state.persona,
@@ -282,7 +338,7 @@ private fun EmptyChat(persona: AiPersona, needsConfig: Boolean, onOpenSettings: 
         )
         if (needsConfig) {
             Spacer(Modifier.size(16.dp))
-            Button(onClick = onOpenSettings) { Text("配置 AI 服务") }
+            MaaButton(onClick = onOpenSettings) { Text("配置 AI 服务") }
         }
     }
 }
@@ -372,6 +428,7 @@ private fun AiSettingsDialog(store: VisionStore, contextTurns: Int, setTurns: (I
     var secret by remember { mutableStateOf("") }
     var turns by remember { mutableStateOf(contextTurns) }
     var limit by remember { mutableStateOf(chat.stepLimit) }
+    var dailyLimit by remember { mutableStateOf(chat.dailyRequestLimit) }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf("") }
     var clearing by remember { mutableStateOf(false) }
@@ -391,7 +448,7 @@ private fun AiSettingsDialog(store: VisionStore, contextTurns: Int, setTurns: (I
                     }
                 }
                 if (test) result = "连接成功，点击保存后生效。" else {
-                    if (!clear) { setTurns(turns); chat.stepLimit = limit }
+                    if (!clear) { setTurns(turns); chat.stepLimit = limit; chat.dailyRequestLimit = dailyLimit }
                     secret = ""
                     close()
                 }
@@ -422,13 +479,16 @@ private fun AiSettingsDialog(store: VisionStore, contextTurns: Int, setTurns: (I
                     enabled = !busy, singleLine = true, label = { Text(if (saved.hasKey) "API Key（原地址可留空）" else "API Key") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                Counter("上下文轮数", turns, 20, !busy) { turns = it }
+                Counter("上下文轮数", turns, 50, !busy) { turns = it }
                 Counter("每轮动作上限", limit, 8, !busy) { limit = it }
+                Counter("每日请求上限", dailyLimit, 10000, !busy) { dailyLimit = it }
+                Text("默认协议：OpenAI Chat Completions。模型自动识别仅适用于提供 /v1/models 的服务。", style = MaterialTheme.typography.bodySmall)
+                Text("本地每日请求：${chat.usageToday()} / $dailyLimit；${chat.providerQuotaNotice(runCatching { saved.copy(endpoint = endpoint.trim()).url().toString() }.getOrDefault(""))}", style = MaterialTheme.typography.bodySmall)
                 Text("每次外发截图均需确认；动作总时长最多 15 秒，执行超时 20 秒。", style = MaterialTheme.typography.bodySmall)
                 if (result.isNotBlank()) Text(result)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !busy, onClick = { submit(false) }) { Text("保存") }
-                    OutlinedButton(enabled = !busy, onClick = { submit(true) }) { Text("测试连接") }
+                    MaaButton(enabled = !busy, onClick = { submit(false) }) { Text("保存") }
+                    MaaOutlinedButton(enabled = !busy, onClick = { submit(true) }) { Text("测试连接") }
                 }
                 if (saved.hasKey) TextButton(enabled = !busy, onClick = {
                     if (clearing) submit(false, true) else clearing = true
@@ -441,9 +501,10 @@ private fun AiSettingsDialog(store: VisionStore, contextTurns: Int, setTurns: (I
 
 @Composable
 private fun Counter(label: String, value: Int, max: Int, enabled: Boolean, update: (Int) -> Unit) {
+    val step = if (max > 100) 10 else 1
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("$label：$value", Modifier.weight(1f))
-        TextButton(enabled = enabled && value > 1, onClick = { update(value - 1) }) { Text("−") }
-        TextButton(enabled = enabled && value < max, onClick = { update(value + 1) }) { Text("+") }
+        TextButton(enabled = enabled && value > 1, onClick = { update((value - step).coerceAtLeast(1)) }) { Text("−") }
+        TextButton(enabled = enabled && value < max, onClick = { update((value + step).coerceAtMost(max)) }) { Text("+") }
     }
 }

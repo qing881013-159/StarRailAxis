@@ -31,6 +31,14 @@ internal class EditorVisionSession(
         check(port.serviceOrNull() === service && display > 0 && service.editorDisplay(target) == display)
     }
 
+    suspend fun verifyBinding() = withContext(Dispatchers.IO) { validate() }
+
+    suspend fun bind(displayId: Int) = withContext(Dispatchers.IO) {
+        check(display == -1 && displayId > 0)
+        display = displayId
+        validate()
+    }
+
     suspend fun capture() = withContext(Dispatchers.IO) {
         display = service.editorDisplay(target)
         validate()

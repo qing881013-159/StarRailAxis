@@ -18,11 +18,12 @@ data class AiUiState(
     val sessions: List<AiSession> = emptyList(),
     val activeSessionId: String? = null,
     val persona: AiPersona = AiPersona.DAN_HENG,
-    val contextTurns: Int = 10,
+    val contextTurns: Int = 30,
     val generating: Boolean = false,
     val activeRequestId: String? = null,
     /** 未配置 API 时用于引导；由 UI 展示 */
     val needsConfig: Boolean = false,
+    val notice: String? = null,
 )
 
 /**
@@ -33,6 +34,7 @@ class AiViewModel(context: Context) : ViewModel() {
 
     private val aiStore = AiStore(context)
     private val visionStore = VisionStore(context)
+    private val memoryStore = AiMemoryStore(context)
 
     private var generationJob: Job? = null
 
@@ -101,7 +103,7 @@ class AiViewModel(context: Context) : ViewModel() {
     }
 
     fun setContextTurns(turns: Int) {
-        _uiState.update { it.copy(contextTurns = turns.coerceIn(1, 20)) }
+        _uiState.update { it.copy(contextTurns = turns.coerceIn(1, 50)) }
         updateSettings()
     }
 
@@ -113,6 +115,10 @@ class AiViewModel(context: Context) : ViewModel() {
         val trimmed = text.trim()
         if (trimmed.length !in 1..4000 || uiState.value.generating) return false
         val config = visionStore.read()
+        if (aiStore.usageToday() >= aiStore.dailyRequestLimit) {
+            _uiState.update { it.copy(notice = "已达到今日请求上限（${aiStore.dailyRequestLimit} 次）。") }
+            return false
+        }
         if (!config.hasKey) { refreshConfig(); return false }
         val url = config.url().toString()
         val current = activeSession()
@@ -145,14 +151,21 @@ class AiViewModel(context: Context) : ViewModel() {
         val requestId = pending.messages.last().id + java.util.UUID.randomUUID()
         val persona = AiPersona.fromId(pending.personaId)
         val turns = uiState.value.contextTurns
-        _uiState.update { it.copy(generating = true, activeRequestId = requestId) }
+        _uiState.update { it.copy(generating = true, activeRequestId = requestId, notice = null) }
         generationJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val message = try {
-                    val reply = AiChatClient.chat(visionStore, config, persona, history, userText, turns)
+                    val reply = AiChatClient.chat(visionStore, memoryStore, config, persona, history, userText, turns) { remaining, limit ->
+                        aiStore.recordRemainingQuota(config.url().toString(), remaining, limit)
+                        if (remaining != null && remaining <= 5L) _uiState.update { it.copy(notice = "服务商剩余请求仅 ${remaining} 次。") }
+                    }
                     AiMessage(role = AiRole.ASSISTANT, content = reply)
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: AiProviderQuotaError) {
+                    AiMessage(role = AiRole.ASSISTANT, content = e.message.orEmpty(), failed = true)
+                } catch (e: AiRequestLimitReached) {
+                    AiMessage(role = AiRole.ASSISTANT, content = checkNotNull(e.message), failed = true)
                 } catch (_: Exception) {
                     AiMessage(role = AiRole.ASSISTANT, content = "未收到有效回复，请核对网络和 AI 设置。", failed = true)
                 }

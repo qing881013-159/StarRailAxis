@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import com.aliothmoon.maafw.editor.UserCondition
 import com.aliothmoon.maafw.editor.UserGate
 import com.aliothmoon.maafw.editor.UserTemplate
+import com.aliothmoon.maafw.ui.components.MaaButton
 
 @Composable
 internal fun ConditionDialog(initial: UserCondition?, templates: List<UserTemplate>, close: () -> Unit, save: (UserCondition?) -> Unit) {
@@ -44,6 +45,6 @@ internal fun ConditionDialog(initial: UserCondition?, templates: List<UserTempla
             if (initial != null) TextButton(onClick = { save(null) }) { Text("移除条件，始终执行") }
         }
     }, confirmButton = {
-        Button(onClick = { save(UserCondition(gate, ids, threshold)) }, enabled = gate.accepts(ids.size)) { Text("应用条件") }
+        MaaButton(onClick = { save(UserCondition(gate, ids, threshold)) }, enabled = gate.accepts(ids.size)) { Text("应用条件") }
     }, dismissButton = { TextButton(onClick = close) { Text("取消") } })
 }

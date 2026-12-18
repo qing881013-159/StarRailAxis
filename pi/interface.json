@@ -2,8 +2,8 @@
   "interface_version": 2,
   "name": "StarRailAxis",
   "label": "星穹自动化",
-  "version": "0.4.0",
-  "description": "崩坏：星穹铁道设备端自动化。基础流程提供客户端选择并启动游戏；后续可按需添加用户截图任务。",
+  "version": "0.4.1",
+  "description": "崩坏：星穹铁道设备端自动化。基础流程提供客户端选择并进入游戏，另含历战余响「寒潮的落幕」自动挑战测试任务。",
   "github": "https://github.com/qing881013-159/StarRailAxis",
   "controller": [
     {
@@ -15,24 +15,54 @@
   "resource": [
     {
       "name": "星铁",
-      "path": ["./resource"],
-      "controller": ["ADB"]
+      "path": [
+        "./resource"
+      ],
+      "controller": [
+        "ADB"
+      ]
     }
   ],
   "group": [
-    {"name": "基础流程", "label": "基础流程"}
+    {
+      "name": "基础流程",
+      "label": "基础流程"
+    }
   ],
   "task": [
     {
       "name": "开始游戏",
       "entry": "StartGame",
       "label": "开始游戏",
-      "description": "选择游戏客户端并启动，等待加载后即可继续执行后续任务。",
-      "controller": ["ADB"],
-      "resource": ["星铁"],
-      "option": ["客户端类型"],
-      "group": ["基础流程"],
+      "description": "选择游戏客户端并启动，识别到「点击进入」字样后点击进入游戏。",
+      "controller": [
+        "ADB"
+      ],
+      "resource": [
+        "星铁"
+      ],
+      "option": [
+        "客户端类型"
+      ],
+      "group": [
+        "基础流程"
+      ],
       "default_check": true
+    },
+    {
+      "name": "测试",
+      "entry": "Test",
+      "label": "测试",
+      "description": "进入游戏后打开星际和平指南，进入历战余响「寒潮的落幕」，自动点击挑战、次数耗尽确认与开始挑战。",
+      "controller": [
+        "ADB"
+      ],
+      "resource": [
+        "星铁"
+      ],
+      "group": [
+        "基础流程"
+      ]
     }
   ],
   "option": {
@@ -46,28 +76,36 @@
           "name": "官服",
           "label": "官服",
           "pipeline_override": {
-            "StartGame": {"package": "com.miHoYo.hkrpg"}
+            "StartGame": {
+              "package": "com.miHoYo.hkrpg"
+            }
           }
         },
         {
           "name": "B服",
           "label": "B服",
           "pipeline_override": {
-            "StartGame": {"package": "com.miHoYo.hkrpg.bilibili"}
+            "StartGame": {
+              "package": "com.miHoYo.hkrpg.bilibili"
+            }
           }
         },
         {
           "name": "国际服",
           "label": "国际服",
           "pipeline_override": {
-            "StartGame": {"package": "com.HoYoverse.hkrpgoversea"}
+            "StartGame": {
+              "package": "com.HoYoverse.hkrpgoversea"
+            }
           }
         },
         {
           "name": "云·官服",
           "label": "云·官服",
           "pipeline_override": {
-            "StartGame": {"package": "com.miHoYo.cloudgames.hkrpg"}
+            "StartGame": {
+              "package": "com.miHoYo.cloudgames.hkrpg"
+            }
           }
         }
       ]
@@ -78,8 +116,30 @@
       "name": "基础流程",
       "label": "基础流程（选择客户端并开始游戏）",
       "description": "添加默认的开始游戏任务；运行前可在任务选项中选择官服、B服、国际服或云·官服。",
-      "controller": ["ADB"],
-      "task": [{"name": "开始游戏"}]
+      "controller": [
+        "ADB"
+      ],
+      "task": [
+        {
+          "name": "开始游戏"
+        }
+      ]
+    },
+    {
+      "name": "测试流程",
+      "label": "测试流程（启动游戏并刷历战余响）",
+      "description": "依次运行「开始游戏」与「测试」：启动游戏并进入，自动前往历战余响「寒潮的落幕」发起挑战。",
+      "controller": [
+        "ADB"
+      ],
+      "task": [
+        {
+          "name": "开始游戏"
+        },
+        {
+          "name": "测试"
+        }
+      ]
     }
   ]
 }
